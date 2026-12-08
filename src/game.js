@@ -16,6 +16,7 @@ import { huntTuning, mapIntel, tracking } from './tracking.js';
 import { regionalHeight } from './regions.js';
 import { relayWorld } from './relay-world.js';
 import { clamp } from './geometry.js';
+import { soundInk } from './sound-ink.js';
 
 const fullChargeMs=1400;
 
@@ -25,6 +26,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   let startTime=null, receiptTime=0, lastSound=-1, zoom=0, opticsId=null, atlasTime=0, artworkReady=false;
   let protectionUntil=0;
   const search=tracking();
+  const soundStamps=soundInk(scene,regionalHeight);
   const relays=relayWorld(scene), flights=new Map();
   const disputed=new Map();
   let seat=0, relayChoice=null;
@@ -81,7 +83,8 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       else rival.considers(signal,session.state.seconds);
     },
     heard(signal){
-      const yaw=movement.location().yaw;
+      const listener=movement.location(), {yaw}=listener;
+      if(session.state.started&&!session.state.result&&movement.isActive()) soundStamps.show(signal,listener,session.state.role,performance.now());
       const pan=Math.cos(signal.bearing+yaw);
       const cue=({chest:'chest',explosion:'alert',collect:'coin',radarExact:'alert',net:'take',jetpack:'jet'})[signal.family]??'step';
       audio.play(cue,signal.volume,pan,signal.clarity);
@@ -480,7 +483,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     practicePausedAt=null;
     lastSound=-1;
     protectionUntil=0;
-    search.reset();destination=null;flights.clear();disputed.clear();seat=0;
+    search.reset();soundStamps.clear();destination=null;flights.clear();disputed.clear();seat=0;
     atlasTime=0;
     unzoom();
     menu.reset();
@@ -496,6 +499,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   }
 
   function moveAfterCapture(slot,total,winner){
+    soundStamps.clear();
     const wasPlaying=movement.isActive()||menu.panel.open||menu.chest.open||context.open;
     cancelUse();skills.stopView();skills.afterCapture();unzoom();
     world.clearPreview();world.clearOpening();world.closeChest();flags.cancel();
@@ -624,7 +628,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       session.score([room.scores[slot],room.scores[1-slot]],null);
       protectionUntil=room.respawnAt?Math.max(0,connectedOpponent.secondsAt(room.respawnAt+respawnProtectionMs)):0;
       startTime=null;practicePausedAt=null;lastSound=-1;atlasTime=0;
-      unzoom();menu.reset();hud.reset();skills.reset();flags.reset();search.reset();destination=null;world.reset(room.seed);
+      unzoom();menu.reset();hud.reset();skills.reset();flags.reset();search.reset();soundStamps.clear();destination=null;world.reset(room.seed);
       const spawn=respawnPoint(slot,room.scores[0]+room.scores[1]);
       const point=own??spawn;
       prepare(point.x,point.z,point.yaw);
@@ -782,6 +786,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       }
       flags.step(session.state.seconds,movement.location(),canUse()&&!movement.observer(),rival.position());
       const view=movement.view();
+      soundStamps.step(now,view,session.state.started&&movement.isActive()&&!session.state.result);
       const transportTime=onlineRound?connectedOpponent.serverTime():Date.now();
       const flight=flights.get(seat);
       if(flight&&!onlineRound){

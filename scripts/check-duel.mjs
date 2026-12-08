@@ -71,6 +71,13 @@ async function travel(client,other,at){
     await pose(client,other,{x:from.x+(at.x-from.x)*i/hops,z:from.z+(at.z-from.z)*i/hops});
   }
 }
+async function holdPosition(client,other,duration){
+  const steps=Math.ceil(duration/650), at={...client.point};
+  for(let i=0;i<steps;i++){
+    clock+=Math.ceil(duration/steps)-75;
+    await pose(client,other,at);
+  }
+}
 async function capture(clients,lobby,slot,expected,final=false){
   const [chaser,target]=[clients[slot],clients[1-slot]];
   const meeting={x:149,z:254};
@@ -101,6 +108,13 @@ try{
   const extended=soundPerception({x:0,y:0,z:0},{x:80,y:0,z:0,kind:'walk'},2.5);
   assert.equal(extended.precision,'bearing');
   assert.equal(extended.x,0);
+  const airborne={x:0,y:0,z:0};
+  const nearJet=soundPerception(airborne,{x:44,y:27,z:0,kind:'jetpack'},1,()=>0);
+  const farJet=soundPerception(airborne,{x:320,y:27,z:0,kind:'jetpack'},1,()=>0);
+  assert.equal(nearJet.heightBand,24);
+  assert.equal(nearJet.y,undefined);
+  assert.equal(farJet.precision,'bearing');
+  assert.equal(farJet.heightBand,undefined);
   const [fx,fz]=strategicFlag(0,0).view;
   const flagPoint={x:fx,z:fz};
   assert.equal(allowsFlagDefense(byId.net,flagPoint,[]),true);
@@ -158,8 +172,7 @@ try{
   await pose(first,second,flagAnchor(flag));
   first.send('flag-start',{id:flag.id});
   await delay(10);
-  clock+=6150;
-  await pose(first,second,first.point);
+  await holdPosition(first,second,6150);
   first.send('flag',{id:flag.id});
   const conquered=await first.wait('flag',point=>point.owner===0);
   clock=lobby.starts+roundMs+10;
@@ -287,8 +300,7 @@ try{
     await standAt(holder,raider,site);
     holder.send('flag-start',{id:site.id});
     await delay(15);
-    clock+=6100;
-    await pose(holder,raider,holder.point);
+    await holdPosition(holder,raider,6100);
     await holder.wait('flag',point=>point.id===site.id&&point.owner===0);
   }
   await claimNeutral(valley);
@@ -297,8 +309,7 @@ try{
   await travel(holder,raider,relay);
   holder.send('travel-start',{from:shelter.id,to:valley.id});
   const flight=await holder.wait('travel',data=>data.status==='preparing');
-  clock=flight.depart+30;
-  await pose(holder,raider,relay);
+  await holdPosition(holder,raider,flight.depart+30-clock);
   await holder.wait('travel',data=>data.status==='flying');
   clock=flight.arrive+40;
   const arrived=await holder.wait('travel',data=>data.status==='landed');
@@ -309,8 +320,7 @@ try{
   await standAt(raider,holder,shelter);
   raider.send('flag-start',{id:shelter.id});
   await delay(15);
-  clock+=2250;
-  await pose(raider,holder,raider.point);
+  await holdPosition(raider,holder,2250);
   const alert=await holder.wait('flag-alert',notice=>notice.status==='active');
   assert.equal(alert.id,shelter.id);
   assert.ok(alert.progress<.30);
@@ -319,8 +329,7 @@ try{
   await pose(raider,holder,raider.point);
   raider.send('flag-start',{id:shelter.id});
   await delay(15);
-  clock+=12100;
-  await pose(raider,holder,raider.point);
+  await holdPosition(raider,holder,12100);
   await holder.wait('flag',data=>data.id===shelter.id&&data.owner===1);
   await travel(holder,raider,landing);
   holder.send('travel-start',{from:valley.id,to:shelter.id});

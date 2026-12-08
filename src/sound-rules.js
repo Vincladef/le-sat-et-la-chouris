@@ -35,5 +35,10 @@ export function soundPerception(listener,sound,hearingMultiplier=1,groundHeight)
     duration:sound.duration,continuous:sound.continuous,kind:sound.kind};
   if(precision==='bearing') return {...heard,x:listener.x,z:listener.z};
   const cell=(near?4:steps?46:68)/acuity;
-  return {...heard,x:Math.round(sound.x/cell)*cell,z:Math.round(sound.z/cell)*cell,uncertainty:near?4:cell*.80};
+  const x=Math.round(sound.x/cell)*cell,z=Math.round(sound.z/cell)*cell;
+  // Keep the third dimension at least as coarse as the estimated area.
+  const elevation=groundHeight?sound.y-groundHeight(sound.x,sound.z):0;
+  const band=near?12:Math.max(20,Math.round(cell*.55/10)*10);
+  const heightBand=elevation>=band*.65?Math.min(240,Math.round(elevation/band)*band):undefined;
+  return {...heard,x,z,uncertainty:near?4:cell*.80,...(heightBand===undefined?{}:{heightBand})};
 }
