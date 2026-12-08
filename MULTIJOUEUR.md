@@ -10,6 +10,7 @@ Le service Render `le-sat-et-la-chouris-duel` déploie sur demande depuis `multi
 - `npm run check:hosted -- 0` vérifie la création, les achats, la reconnexion, le ramassage et une capture retardée sur Render et Neon.
 - `npm run check:hosted -- -1` vérifie la restauration d'un achat après redémarrage du service. Redéployer Render après le message `ready-for-restart` sur un créneau sans joueurs.
 - `npm run check:hosted -- 3600` garde deux WebSockets ouverts pendant une heure et mesure leurs positions reçues, leurs pings et les corrections.
+- Le workflow manuel **Duel d’endurance en production** exécute ce même test depuis GitHub Actions et conserve les résultats dans les journaux du job.
 - `/health` expose les compteurs agrégés du transport et de la sauvegarde. L'option **Afficher les détails réseau**, dans les paramètres du jeu, affiche la gigue, l'âge de la dernière position, les corrections et le dernier code WebSocket.
 
 Le plan Render gratuit se met en veille pendant les périodes d'inactivité. L'ouverture du premier salon peut alors prendre le temps d'un démarrage à froid.

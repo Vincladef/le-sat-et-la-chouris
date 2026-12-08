@@ -2,9 +2,6 @@ name: Duel d’endurance en production
 
 on:
   workflow_dispatch:
-  push:
-    branches: [multiplayer-soak]
-    paths: [.github/workflows/duel-soak.yml]
 
 permissions:
   contents: read
