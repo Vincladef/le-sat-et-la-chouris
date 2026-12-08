@@ -720,7 +720,7 @@ const server=http.createServer(async (request,response)=>{
   }
   if(request.method!=='GET'){response.writeHead(405).end();return;}
   if(request.url==='/health'){
-    response.writeHead(draining?503:200).end(JSON.stringify({ok:!draining,process:process.pid,
+    response.writeHead(draining?503:200).end(JSON.stringify({ok:!draining,process:process.pid,boot,
       transport:'persistent-websocket',database:rooms.status(),connections}));
     return;
   }

@@ -111,8 +111,14 @@ try{
     while(Date.now()-start<seconds*1000){
       const elapsed=(Date.now()-start)/1000;
       const angle=elapsed*.55;
-      if(elapsed%193<191) sendPose(a,{x:anchors[0].x+3*Math.sin(angle),z:anchors[0].z+3*Math.cos(angle)});
-      if(elapsed%167<165) sendPose(b,{x:anchors[1].x+3*Math.sin(angle),z:anchors[1].z+3*Math.cos(angle)});
+      if(elapsed%193<191){
+        sendPose(a,{x:anchors[0].x+3*Math.sin(angle),z:anchors[0].z+3*Math.cos(angle)});
+        sent[0]++;
+      }
+      if(elapsed%167<165){
+        sendPose(b,{x:anchors[1].x+3*Math.sin(angle),z:anchors[1].z+3*Math.cos(angle)});
+        sent[1]++;
+      }
       assert.equal(a.stats.close,null);assert.equal(b.stats.close,null);
       const report=Math.floor(elapsed/300);
       if(report!==lastPingReport){
