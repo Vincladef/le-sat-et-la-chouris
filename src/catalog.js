@@ -1,0 +1,66 @@
+import { worldEdge } from './regions.js';
+
+export const branches=[
+  {id:'mobility',name:'Mobilité',icon:'glider',color:'#b1613b'},
+  {id:'tracking',name:'Traque',icon:'radar',color:'#3f7580'},
+  {id:'stealth',name:'Furtivité et défense',icon:'smoke',color:'#526f49'},
+  {id:'illusion',name:'Illusion',icon:'decoy',color:'#785c88'},
+  {id:'territory',name:'Territoire',icon:'net',color:'#91683a'},
+];
+
+export const mapDiagonal=Math.hypot(worldEdge*2,worldEdge*2);
+export const typeNames={active:'Pouvoir',tool:'Équipement'};
+const power=(id,branch,name,icon,cost,description,parameters)=>({
+  id,branch,name,icon,cost,description,type:'tool',effect:id,...parameters,
+});
+
+export const catalog=[
+  power('turbo','mobility','Turbo','boost',45,"Double ta vitesse de déplacement pendant 15 s et préserve toute ton endurance.",{type:'active',duration:15,cooldown:75}),
+  power('jetpack','mobility','Jetpack','jetpack',105,'Maintiens le clic pour monter et dirige-toi avec les touches de déplacement. Tu disposes de 8 s de poussée, rechargeables au sol.',{requires:'glider',cooldown:0,fuel:8,chargeRate:.58,chargeDelay:2,minimumFuel:.45,climbSpeed:10.4,airSpeed:14,acceleration:33,noise:800}),
+  power('glider','mobility','Planeur','glider',95,'Plane jusqu’à une minute. Pique du nez pour atteindre 25 m/s. Clique pour replier la voile.',{duration:60,cooldown:60,requires:'turbo',noise:250}),
+  power('blink','mobility','Téléportation','blink',105,'Premier clic pour viser une destination libre à moins de 200 m. Second clic pour confirmer.',{type:'active',range:200,cooldown:90,requires:'turbo',delay:.5,noise:600}),
+  power('portal','mobility','Portail','portal',105,"Pose deux passages reliés. Chaque extrémité est accessible au clic pendant huit minutes.",{requires:'blink',range:10,duration:480,delay:.5,noise:500,linkNoise:800,crossNoise:600,setupTime:300,cooldown:150}),
+  power('blast','mobility','Bombe propulsive','blast',55,"Bondis d’environ 88 m. Tu peux reprendre le vol ou ouvrir le planeur au sommet du bond.",{requires:'turbo',duration:3,noise:700,type:'active',range:88,cooldown:50}),
+  power('binoculars','tracking','Jumelles','binoculars',35,'Zoom ×5. Fait ressortir les silhouettes jusqu’à 500 m, même derrière un feuillage léger.',{range:500,zoom:5,cooldown:0}),
+  power('thermal','tracking','Jumelles thermiques','thermal',90,"Zoom ×10. Repère les silhouettes sous le couvert jusqu’à 750 m. Maintiens la visée 2,4 s pour marquer pendant 15 s.",{zoom:10,duration:15,cooldown:0,requires:'binoculars',range:750,focusTime:2.4}),
+  power('drone','tracking','Drone','drone',110,"Pilote pendant 60 s un drone thermique mobile autour de ton départ. Ton personnage reste sur place.",{duration:60,cooldown:120,requires:'thermal',range:440}),
+  power('radar','tracking','Radar','radar',45,'Révèle pendant 15 s un secteur où chercher l’adversaire ou son double.',{range:Math.ceil(mapDiagonal*.65),duration:15,cooldown:60}),
+  power('radarExact','tracking','Radar omniscient','radarExact',145,"Suit exactement l’adversaire pendant 7 s. L’impulsion trahit approximativement ta propre position.",{range:Math.ceil(mapDiagonal),requires:'radar',duration:7,cooldown:210}),
+  power('hearing','tracking','Super-ouïe','hearing',70,"Entends 2,5 fois plus loin pendant 45 s. Les bruits sont identifiés et conservés 90 s sur les cartes.",{type:'active',duration:45,cooldown:90,requires:'radar',hearingMultiplier:2.5,memory:90}),
+  power('reciprocal','tracking','Révélation réciproque','reciprocal',70,'Affiche la position des deux joueurs en continu, où qu’ils se trouvent.',{requires:'radar',range:Math.ceil(mapDiagonal),duration:15,cooldown:90,type:'active'}),
+  power('flare','tracking','Fusée de reconnaissance','flare',65,"Choisis une zone à explorer depuis la carte. La fusée balaie la zone toutes les cinq secondes et révèle son lancement.",{requires:'binoculars',range:1000,duration:30,cooldown:90,noise:300,burstNoise:Math.ceil(mapDiagonal),radius:325,sweep:5}),
+  power('tracks','tracking','Vision des traces','traceVision',55,"Lis le sens et l’âge des pistes récentes sur la carte. Les traces illusoires portent une marque distincte.",{cooldown:60,type:'active',requires:"radar",radius:240,duration:40,memory:65}),
+  power('smoke','stealth','Fumigène','smoke',60,"Lance un nuage de 135 m de rayon pendant 35 s. Tu y vois mieux que l’adversaire, dont la vitesse baisse de 28 %.",{throwable:true,range:300,radius:135,cooldown:90,duration:35,slow:0.72}),
+  power('spectre','stealth','Spectre','spectre',95,'Pendant 25 s, deviens invisible, silencieux et sans traces. Une tentative de capture met fin à l’effet.',{type:'active',duration:25,cooldown:120,requires:'smoke'}),
+  power('jam','stealth','Brouilleur','jam',75,"Un champ mobile bloque les nouveaux radars, marquages et relevés des balises adverses sur 320 m.",{type:'active',duration:40,cooldown:120,requires:'smoke',radius:320}),
+  power('shock','stealth','Onde de choc','shock',45,'Repousse le rival à proximité et coupe son sprint cinq secondes.',{radius:40,range:32,duration:5,cooldown:60,noise:600,type:'active'}),
+  power('flash','stealth','Flash','flash',60,'Désoriente les cibles visibles dans un cône de 90°. Perturbe leurs optiques pendant huit secondes.',{requires:'smoke',range:80,angle:Math.PI/2,duration:8,cooldown:60,noise:250,type:'active'}),
+  power('morph','stealth','Métamorphose','morph',55,"Prends l’apparence d’un rocher, d’un buisson ou d’un coffre. Bouger ou utiliser un pouvoir interrompt le camouflage.",{duration:120,cooldown:90,type:'active',requires:"smoke"}),
+  power('sound','illusion','Manipulateur sonore','decoy',40,'Place un faux sprint, une collecte, un coffre ou une explosion sur la grande carte. Déclenche le bruit maintenant ou programme-le.',{cooldown:60}),
+  power('double','illusion','Double illusoire','double',85,'Trois doubles partent dans des directions différentes pendant 60 s. Ils laissent des traces, font du bruit et trompent les détecteurs ordinaires.',{duration:60,cooldown:150,requires:'sound'}),
+  power('falseChest','illusion','Faux coffre','falseChest',45,"Pose un faux coffre. Son ouverture révèle le rival pendant 14 s et simule le bruit d’un coffre ouvert.",{range:15,cooldown:120,limit:2,reveal:14,duration:540}),
+  power('substitution','illusion','Substitution','substitution',115,"Échange ta position avec un double actif à moins de 390 m.",{requires:'double',noise:120,type:'active',range:390,cooldown:165}),
+  power('ghost','illusion','Fantôme télécommandé','ghost',50,"Pilote un double pendant 45 s. Si tu n’en as aucun, crée ton propre éclaireur. Ton personnage reste sur place.",{range:500,requires:"sound",duration:45,cooldown:100}),
+  power('mimic','illusion','Mimétisme','mimic',55,"Dissémine quatre copies. Les faux coffres et dispositifs signalent un adversaire qui vient les examiner.",{requires:'falseChest',radius:100,cooldown:90,range:38,count:4,duration:240,reveal:6}),
+  power('watch','territory','Réseau de surveillance','watch',70,'Repère les passages et actualise la position détectée toutes les 5 s à l’intérieur de la zone.',{placement:true,range:9,duration:480,cooldown:180,radius:300}),
+  power('slow','territory','Champ ralentisseur','slow',55,"Couvre 125 m de rayon avec des ronces qui réduisent la vitesse adverse de 44 %.",{placement:true,range:9,duration:300,cooldown:150,slow:0.56,radius:125}),
+  power('net','territory','Réseau de filets','net',80,"Le premier rival qui entre dans la zone est immobilisé 4 s, puis ralenti 3 s. Le réseau est consommé.",{placement:true,range:9,duration:360,cooldown:120,requires:'slow',radius:110,root:4,slow:3}),
+  power('saboteur','territory','Saboteur','saboteur',60,'Révèle les réseaux adverses à 300 m. Sélectionne un réseau à moins de 50 m sur la carte pour le neutraliser ou le détourner.',{type:'active',radius:300,range:50,duration:30,cooldown:120}),
+  power('banish','territory','Piège de déportation','banish',105,"Installe un piège qui déporte un rival resté 1,75 s dans la zone. Il est consommé après le transport.",{placement:true,range:9,destinationRange:300,radius:100,duration:360,cooldown:180,noise:500,triggerNoise:800,delay:1.75,requires:"slow"}),
+  power('antiAir','territory','Champ antiaérien','antiAir',50,'Neutralise jetpack et planeur adverses jusqu’à 250 m au-dessus du terrain.',{placement:true,range:9,radius:200,height:250,duration:300,cooldown:150,noise:450}),
+  power('dome','territory','Dôme de confinement','dome',130,'Érige une enceinte de 25 m de haut, ouverte au sommet et traversable par son propriétaire.',{requires:'net',placement:true,range:200,radius:100,height:25,duration:30,cooldown:120,delay:1.5,noise:1000}),
+  power('tower','territory','Tour de reconnaissance','tower',100,"Installe une vigie thermique fixe à 100 m d’altitude. Consulte sa caméra depuis la carte.",{requires:'watch',placement:true,range:9,height:100,duration:480,cooldown:180,noise:600,radius:620}),
+];
+
+export const byId=Object.fromEntries(catalog.map(item=>[item.id,item]));
+export const chestTypes={
+  ordinary:{name:'Coffre forestier',icon:'chest',openTime:0,color:'#bf9356',noise:500},
+  hidden:{name:'Coffre dissimulé',icon:'chest',openTime:0,color:'#a3ab73',noise:800},
+  perched:{name:'Coffre perché',icon:'chest',openTime:0,color:'#8eabb0',noise:800},
+  sealed:{name:'Coffre cerclé',icon:'chest',openTime:1.15,color:'#c78d74',noise:1200},
+};
+
+export const fakeNoises={
+  sprint:{label:'Sprint',range:200},collect:{label:'Collecte',range:220},
+  chest:{label:'Coffre',range:500},explosion:{label:'Explosion',range:600},
+};

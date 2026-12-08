@@ -1,0 +1,20 @@
+{
+  "name": "le-sat-et-la-chouris",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev.mjs",
+    "simulate:balance": "node scripts/simulate-balance.mjs",
+    "check:duel": "node scripts/check-duel.mjs",
+    "analyze:duels": "node scripts/analyze-duels.mjs"
+  },
+  "dependencies": {
+    "pg": "8.20.0",
+    "three": "0.184.0",
+    "ws": "8.23.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}

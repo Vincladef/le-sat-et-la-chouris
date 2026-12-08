@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#233a34">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23263e34'/%3E%3Cpath d='M4 25 15 7l13 18M10 19l5-4 5 4 2-2M5 26h22' fill='none' stroke='%23fae5af' stroke-width='1.5'/%3E%3C/svg%3E">
+  <title>Le sat et la chouris · Les Grands Pins</title>
+  <style>/* STYLES */</style>
+</head>
+<body class="lobby-open">
+  <main id="world" aria-label="Forêt en trois dimensions"></main>
+  <div class="shade" aria-hidden="true"></div>
+  <header id="place">
+    <svg viewBox="0 0 42 39" width="38" height="36" fill="none" aria-hidden="true">
+      <path d="M1 34c5-1 7-5 10-10L22 4l11 18 2 4 5 8M9 29l8-5 5 4 6-7 5 3M5 36h32M22 4l-2 12 3 2-1 7M14 13l-2-5m0 7-5-3m10-2V5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <p>Le vallon des<br>Grands Pins</p>
+  </header>
+  <main id="intro" aria-labelledby="title">
+    <h1 id="title">Le sat <span>et la</span><br><em>chouris</em></h1>
+    <section id="duel-lobby" aria-labelledby="duel-title">
+      <h2 id="duel-title">Hall des duels</h2>
+      <p id="duel-status" role="status" hidden></p>
+      <div id="duel-profile"><label for="duel-nickname">Pseudo</label><input id="duel-nickname" type="text" maxlength="20" autocomplete="nickname" placeholder="Ton nom en duel"></div>
+      <section id="duel-invitation" hidden aria-label="Invitation">
+        <p>Invitation à <strong id="duel-invitation-name"></strong></p>
+        <button id="duel-accept" type="button" class="primary-action">Rejoindre le salon</button>
+      </section>
+      <div id="duel-actions">
+        <section class="hall-list" aria-labelledby="duel-public-title">
+          <div class="hall-heading"><h3 id="duel-public-title">Parties publiques</h3><button id="duel-refresh" type="button" aria-label="Actualiser les parties">↻</button></div>
+          <div id="duel-public-list"><p>Recherche des parties…</p></div>
+        </section>
+        <form id="duel-create-form">
+          <label for="duel-room-name">Nom du salon</label>
+          <input id="duel-room-name" type="text" maxlength="36" placeholder="Duel des Grands Pins" autocomplete="off">
+          <label for="duel-mode">Mode de duel</label>
+          <select id="duel-mode"><option value="normal">Duel normal · 3 captures</option><option value="sudden">Mort subite · 1 capture</option></select>
+          <label class="duel-visibility"><input id="duel-public" type="checkbox"> Afficher la partie dans le hall public</label>
+          <button id="duel-create" type="submit" class="primary-action">Créer une partie <span aria-hidden="true">↗</span></button>
+        </form>
+      </div>
+      <section id="duel-room" hidden aria-label="Salon en ligne">
+        <p id="duel-rules"></p>
+        <ul id="duel-seats" aria-label="Présence et préparation des joueurs"><li></li><li></li></ul>
+        <button id="duel-ready" type="button" class="primary-action" aria-pressed="false">Prêt</button>
+        <button id="duel-enter" type="button" class="primary-action" hidden>Reprendre le duel</button>
+        <button id="duel-copy" type="button">Copier le lien d’invitation</button>
+        <input id="duel-invite" aria-label="Lien d’invitation" type="url" readonly hidden>
+        <button id="duel-leave" type="button">Quitter le salon</button>
+      </section>
+      <footer id="practice-link">
+        <button id="enter" type="button" disabled><span id="enter-label">Préparation de la forêt…</span><span aria-hidden="true">↗</span></button>
+      </footer>
+    </section>
+  </main>
+  <div id="compass" aria-hidden="true"><span>◇</span><span id="heading">N</span></div>
+  <button id="atlas-toggle" type="button" disabled>Atlas <kbd>M</kbd></button>
+  <button id="pause" type="button" hidden aria-label="Ouvrir le menu">≡</button>
+  <span id="reticle" aria-hidden="true"></span>
+  <button id="recenter" type="button" hidden>Retour au belvédère <kbd>R</kbd></button>
+  <div id="touch" hidden aria-label="Commandes tactiles">
+    <button type="button" data-move="forward" aria-label="Avancer">↑</button>
+    <button type="button" data-move="left" aria-label="Aller à gauche">←</button>
+    <button type="button" data-move="back" aria-label="Reculer">↓</button>
+    <button type="button" data-move="right" aria-label="Aller à droite">→</button>
+    <button type="button" data-move="jump" aria-label="Sauter">↥</button>
+    <button id="sprint-touch" type="button" data-move="sprint" aria-label="Activer ou couper le sprint" aria-pressed="false">⇈</button>
+    <button id="crawl-touch" type="button" data-move="crawl" aria-label="Ramper" aria-pressed="false">Ramper</button>
+    <button id="low-touch" type="button" data-move="low" aria-label="Glisser ou plonger">⇊</button>
+  </div>
+  <p id="status" role="status" hidden></p>
+  <section id="game-hud" hidden aria-label="Informations de l’expédition">
+    <div id="gold-ledger"><span id="gold-icon" aria-hidden="true"></span><strong id="gold-value">0</strong><span>or</span><span id="gold-gain" aria-hidden="true"></span></div>
+    <div id="cycle-clock" data-role="chouris"><span id="cycle-role">Chouris</span><strong id="cycle-time">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small></div>
+    <div id="mini-wrap">
+      <button id="mini-map-panel" type="button" aria-label="Ouvrir la carte"><canvas id="mini-map" width="480" height="480"></canvas><span>N</span><small>200 m</small><kbd>M</kbd></button>
+      <div id="menu-shortcuts">
+        <button id="mini-out" type="button" aria-label="Dézoomer la mini-carte" title="Dézoomer · touche −">−</button>
+        <button id="mini-in" type="button" aria-label="Zoomer la mini-carte" title="Zoomer · touche +">+</button>
+        <button id="open-inventory" type="button">Inventaire <kbd>E</kbd></button>
+      </div>
+    </div>
+    <div id="throw-power" role="meter" aria-label="Puissance du lancer" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+      <span>Puissance</span><span class="throw-track"><i></i></span><strong>0 %</strong>
+    </div>
+    <output id="duel-indicator" hidden></output>
+    <div id="flag-notice" role="status" hidden><small></small><strong></strong></div>
+    <div id="flag-progress" hidden><span></span><progress max="1" value="0" aria-label="Capture du drapeau"></progress></div>
+    <div id="skill-hint" hidden></div>
+    <div id="power-veil" aria-hidden="true"></div>
+    <div id="tool-dock">
+      <div id="sprint-mode" hidden><kbd>Maj</kbd> Sprint</div>
+      <div id="stamina-meter" role="meter" aria-label="Endurance" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span></span></div>
+      <div id="quickbar" aria-label="Barre d’équipements"></div>
+      <div id="equipped-name" aria-live="polite"></div>
+    </div>
+    <button id="world-interaction" type="button" hidden><kbd>Clic</kbd><span></span></button>
+    <div id="field-note"><span></span><p>Suis les pièces jusqu’au coffre sur le sentier.</p></div>
+    <div id="game-toast" role="status" hidden></div>
+    <div id="inversion-flash" aria-live="assertive" hidden></div>
+    <div id="binocular-view" hidden aria-hidden="true"><span></span></div>
+    <div id="optics-target" hidden aria-hidden="true"><svg viewBox="0 0 24 40"><path d="M12 2a4 4 0 0 0 0 8 4 4 0 0 0 0-8Zm-5 10 10 0 4 13-4 1-3-7v18h-4V19l-3 7-4-1z"/></svg></div>
+    <div id="smoke-view" hidden aria-hidden="true"></div>
+    <button id="touch-use" type="button" hidden aria-label="Utiliser l’objet sélectionné">Utiliser</button>
+    <button id="touch-capture" type="button" hidden>Capturer</button>
+  </section>
+  <dialog id="atlas" aria-labelledby="atlas-title">
+    <header class="atlas-header">
+      <div>
+        <p>Carnet de terrain</p>
+        <h2 id="atlas-title">Compétences</h2>
+      </div>
+      <div id="menu-clock" aria-label="Temps avant inversion"><span></span><strong>03:00</strong></div>
+      <button id="back-to-lobby" type="button">← Lobby</button>
+      <button id="atlas-close" type="button" aria-label="Fermer le carnet">×</button>
+    </header>
+    <nav id="menu-tabs" aria-label="Carnet de terrain">
+      <button type="button" data-tab="skills">Compétences</button>
+      <button type="button" data-tab="inventory">Inventaire <kbd>E</kbd></button>
+      <button type="button" data-tab="map">Carte <kbd>M</kbd></button>
+      <button type="button" data-tab="settings">Paramètres</button>
+      <button type="button" data-tab="controls">Commandes <kbd>H</kbd></button>
+      <output id="menu-fragments" aria-label="Fragments disponibles" hidden><span aria-hidden="true">◆</span> <strong>0</strong><small>frag.</small></output>
+      <output id="menu-gold" aria-label="Or disponible"><span></span><strong>0</strong><small>or</small></output>
+    </nav>
+    <div class="atlas-body" data-panel="map" hidden>
+      <div id="atlas-stage">
+        <canvas id="atlas-canvas" aria-label="Carte du relief, des cours d’eau et des sentiers"></canvas>
+        <canvas id="atlas-overlay" width="840" height="840" aria-hidden="true"></canvas>
+        <div id="atlas-markers"></div>
+        <div id="atlas-signals"></div>
+        <span id="atlas-position" title="Ta position"></span>
+        <span class="atlas-north" aria-label="Nord">↑ N</span>
+        <div id="atlas-scale"><span>500 m</span></div>
+      </div>
+      <div class="atlas-sidebar">
+        <label for="atlas-places">Lieux à explorer</label>
+        <select id="atlas-places"></select>
+        <h3 id="atlas-place-name"></h3>
+        <p id="atlas-place-note"></p>
+        <button id="atlas-visit" type="button">Visiter ce lieu <span aria-hidden="true">↗</span></button>
+        <section id="map-target" class="map-tool" hidden><p id="map-target-note" role="status"></p><button id="map-target-confirm" type="button" disabled>Confirmer le point</button><button id="map-target-cancel" type="button">Annuler</button></section>
+        <section id="map-sound" class="map-tool" hidden>
+          <h3>Manipulateur sonore</h3>
+          <p id="sound-target" role="status">Choisis un point sur la carte.</p>
+          <label for="sound-kind">Bruit</label><select id="sound-kind"></select>
+          <label for="sound-delay">Délai avant déclenchement</label>
+          <select id="sound-delay"><option value="0">Immédiat</option><option value="5">5 secondes</option><option value="15">15 secondes</option><option value="30">30 secondes</option><option value="60">1 minute</option></select>
+          <button id="sound-confirm" type="button" disabled>Programmer le bruit</button>
+        </section>
+        <section id="map-networks" class="map-tool" hidden>
+          <h3>Réseaux</h3>
+          <label for="network-select">Dispositif</label><select id="network-select"></select>
+          <p id="network-state" role="status"></p>
+          <label id="network-delay-label" for="network-delay">Délai d’armement</label>
+          <select id="network-delay"><option value="5">5 secondes</option><option value="15">15 secondes</option><option value="30" selected>30 secondes</option><option value="60">1 minute</option><option value="120">2 minutes</option></select>
+          <div id="network-commands"></div>
+        </section>
+        <div class="atlas-legend">
+          <span><i class="legend-road"></i> Sentiers</span>
+          <span><i class="legend-water"></i> Eaux</span>
+          <span><i class="legend-here"></i> Ta position</span>
+          <span><i class="legend-flag neutral"></i> Drapeau neutre</span><span><i class="legend-flag player"></i> À toi</span><span><i class="legend-flag rival"></i> Adversaire</span>
+        </div>
+        <div class="atlas-navigation">
+          <span id="atlas-extent"></span>
+          <button id="atlas-zoom-out" type="button" aria-label="Dézoomer">−</button>
+          <button id="atlas-zoom-in" type="button" aria-label="Zoomer">+</button>
+        </div>
+      </div>
+    </div>
+    <section data-panel="skills" id="powers-view" aria-label="Catalogue de compétences" hidden>
+        <nav id="skill-branches" aria-label="Catégories de pouvoirs"></nav>
+        <div class="catalog-spread">
+          <div id="skill-nodes" aria-label="Chemins de progression"></div>
+          <aside id="skill-detail" aria-label="Pouvoir sélectionné"></aside>
+        </div>
+    </section>
+    <section data-panel="inventory" id="inventory-panel" aria-label="Sac et barre d’équipements" hidden>
+        <section class="pack-belt">
+          <h3>Barre d’équipements</h3>
+          <div id="inventory-slots"></div>
+          <p id="equip-help"></p>
+        </section>
+        <div class="pack-spread">
+          <section class="pack-stock"><div id="fragment-stock" hidden><strong></strong><button id="fragment-exchange" type="button"></button></div><div id="inventory-items"></div></section>
+          <aside id="inventory-detail" aria-live="polite"></aside>
+        </div>
+    </section>
+    <section data-panel="controls" id="controls-panel" hidden>
+      <dl class="control-list">
+        <div><dt>Se déplacer</dt><dd><kbd>ZQSD</kbd> <kbd>WASD</kbd> ou flèches</dd></div>
+        <div><dt>Sauter / franchir</dt><dd><kbd>Espace</kbd></dd></div>
+        <div><dt>Activer / couper le sprint</dt><dd><kbd>Maj</kbd></dd></div>
+        <div><dt>Ramper / se relever</dt><dd><kbd>X</kbd></dd></div>
+        <div><dt>Glisser / plonger</dt><dd><kbd>C</kbd></dd></div>
+        <div><dt>Utiliser / interagir / prendre un drapeau</dt><dd><kbd>Clic gauche</kbd></dd></div>
+        <div><dt>Tenter une capture (Sat)</dt><dd><kbd>Clic droit</kbd></dd></div>
+        <div><dt>Sélectionner un équipement</dt><dd><kbd>1–6</kbd> ou molette</dd></div>
+        <div><dt>Inventaire · Carte</dt><dd><kbd>E</kbd> <kbd>M</kbd></dd></div>
+        <div><dt>Zoom de la mini-carte</dt><dd><kbd>+</kbd> <kbd>−</kbd></dd></div>
+      </dl>
+    </section>
+    <div data-panel="settings" id="settings-panel" hidden>
+      <label>Sensibilité de la souris <input id="look-speed" type="range" min=".45" max="1.85" step=".05" value="1"></label>
+      <label><input id="sound-toggle" type="checkbox" checked> Sons de jeu</label>
+      <label><input id="low-light-effects" type="checkbox"> Réduire les effets lumineux</label>
+      <label><input id="training-toggle" type="checkbox"> Rival d’entraînement</label>
+      <section id="testing-gold" aria-labelledby="testing-gold-title" hidden>
+        <div><h3 id="testing-gold-title">Mode essai</h3><p>Ajout d’or provisoire pour tester les achats.</p></div>
+        <button id="test-gold" type="button">+500 or</button>
+        <output id="test-gold-result" role="status"></output>
+      </section>
+      <button id="duel-export-live" type="button" hidden>Exporter le bilan du duel</button>
+      <button id="new-expedition" type="button">Nouvelle expédition</button>
+      <div id="confirm-expedition" hidden><p>Le solde, les achats et le contenu du sac seront réinitialisés.</p><button id="reset-expedition" type="button">Recommencer</button><button id="keep-expedition" type="button">Continuer cette expédition</button></div>
+    </div>
+  </dialog>
+  <dialog id="power-choice" aria-labelledby="power-choice-title"><h2 id="power-choice-title"></h2><div id="power-options"></div><button id="power-choice-close" type="button">Annuler</button></dialog>
+  <dialog id="expedition-end" aria-labelledby="expedition-end-title">
+    <h2 id="expedition-end-title"></h2><p id="expedition-end-note"></p>
+    <button id="duel-export" type="button" hidden>Exporter le bilan du duel</button>
+    <button id="expedition-restart" type="button" class="primary-action">Retour au lobby</button>
+  </dialog>
+  <dialog id="chest-dialog" aria-labelledby="chest-title">
+    <header><span id="chest-drawing" aria-hidden="true"></span><div><p>Choisis une récompense</p><h2 id="chest-title">Coffre forestier</h2></div><div id="chest-clock" aria-label="Temps avant inversion"><span></span><strong>03:00</strong></div><button id="chest-close" type="button" aria-label="Refermer les choix">×</button></header>
+    <div id="chest-choices"></div>
+  </dialog>
+  <noscript>Active JavaScript pour explorer la carte.</noscript>
+  <script>/* SCÈNE */</script>
+</body>
+</html>
+

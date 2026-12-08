@@ -1,0 +1,11 @@
+{
+  "framework": null,
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build -- --vercel",
+  "outputDirectory": "public",
+  "regions": ["fra1"],
+  "fluid": true,
+  "functions": {
+    "api/duel.js": { "maxDuration": 300 }
+  }
+}

@@ -1,0 +1,657 @@
+import { atlas } from './atlas.js';
+import { byId } from './catalog.js';
+import { newExpedition } from './expedition.js';
+import { expeditionMenu } from './expedition-menu.js';
+import { fieldHud } from './field-hud.js';
+import { fieldSkills } from './field-skills.js';
+import { fieldAudio } from './game-art.js';
+import { lootWorld } from './loot-world.js';
+import { territoryFlags } from './territory-flags.js';
+import { soloRival } from './rival.js';
+import { blocksGameShortcut } from './game-input.js';
+import { modes, respawnPoint, respawnProtectionMs, roundMs } from './duel-rules.js';
+import { clamp } from './geometry.js';
+
+const fullChargeMs=1400;
+
+export function playableExpedition(scene,movement,prepare,canvas,connectedOpponent=null) {
+  const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
+  let session=newExpedition(randomSeed()), onlineRound=false, practicePausedAt=null;
+  let startTime=null, receiptTime=0, lastSound=-1, zoom=0, opticsId=null, atlasTime=0, artworkReady=false;
+  let pendingPurchase=null, protectionUntil=0;
+  let charge=null, jetInput=null, motorAt=-Infinity;
+  const loud=document.querySelector('#sound-toggle');
+  const sensitivity=document.querySelector('#look-speed');
+  const trainingToggle=document.querySelector('#training-toggle');
+  document.querySelector('#low-light-effects').addEventListener('change',event=>document.body.toggleAttribute('data-low-light',event.target.checked));
+  const audio=fieldAudio(()=>loud.checked);
+  const end=document.querySelector('#expedition-end');
+  const context=document.querySelector('#power-choice'), contextOptions=document.querySelector('#power-options');
+  document.querySelector('#expedition-restart').addEventListener('click',backToLobby);
+  document.querySelector('#duel-export').addEventListener('click',()=>connectedOpponent.reportDuel());
+  document.querySelector('#duel-export-live').addEventListener('click',()=>connectedOpponent.reportDuel());
+  end.addEventListener('cancel',event=>event.preventDefault());
+  const state=()=>session;
+  let training=null;
+  const opponent=()=>onlineRound?connectedOpponent:(trainingToggle.checked?training:null);
+  const rival={
+    isOnline:()=>onlineRound,
+    capture:()=>connectedOpponent?.capture(),
+    warp:reason=>{if(onlineRound) connectedOpponent.warp(reason);},
+    position:()=>opponent()?.position()??null,
+    snares:()=>opponent()?.snares?.()??[],
+    illusions:()=>opponent()?.illusions?.()??[],
+    jammerUntil:()=>opponent()?.jammerUntil?.()??0,
+    incomingJam:time=>opponent()?.incomingJam?.(time)??false,
+    disableNetwork:(...args)=>opponent()?.disableNetwork?.(...args)??false,
+    hit:(...args)=>opponent()?.hit?.(...args),
+    jam:(...args)=>opponent()?.jam?.(...args),
+    reportDoubles(doubles){if(onlineRound) connectedOpponent.reportDoubles(doubles,session.state.seconds);},
+    considers:(...args)=>opponent()?.considers?.(...args),
+    portalGoal:time=>opponent()?.portalGoal?.(time)??false,
+    step:(...args)=>opponent()?.step?.(...args),
+    reset:()=>training?.reset(),
+  };
+  trainingToggle.addEventListener('change',()=>{
+    if(trainingToggle.checked) training??=soloRival(scene,movement);
+    else training?.reset();
+  });
+  const feedback=(message,id)=>{hud.note(message,id);audio.play('alert',.56);};
+  const world=lootWorld(scene,movement,state,feedback,{
+    online:()=>onlineRound,
+    claimLoot(id,finish){if(onlineRound) connectedOpponent.claim(id,finish);else finish(true);},
+    smoke(at){if(onlineRound) connectedOpponent.smoke(at);},
+    install(prop){if(onlineRound) connectedOpponent.install(prop);},
+    manage(id,mode,delay){if(onlineRound) connectedOpponent.manageNetwork(id,mode,delay);},
+    illusions(kind,props){if(onlineRound) connectedOpponent.illusion(kind,props);},
+    inspectIllusion(prop){if(onlineRound&&prop.remote) connectedOpponent.inspectIllusion(prop);},
+    position:rival.position,hit:rival.hit,jammed:()=>skills.jammed(),decoys:()=>rival.illusions(),
+    signal(signal){
+      if(onlineRound) connectedOpponent.report(signal);
+      else rival.considers(signal,session.state.seconds);
+      if(signal.source!=='rival') return;
+      const player=movement.location();
+      const dx=signal.x-player.x,dz=signal.z-player.z,d=Math.hypot(dx,dz);
+      const reach=signal.range*(session.activeEffect('hearing')?byId.hearing.hearingMultiplier:1);
+      if(d>reach) return;
+      const pan=(dx*Math.cos(player.yaw)-dz*Math.sin(player.yaw))/Math.max(1,d);
+      const cue=({chest:'chest',explosion:'alert',collect:'coin',radarExact:'alert',net:'take'})[signal.kind]??'step';
+      audio.play(cue,Math.max(.09,.65*(1-d/reach)),pan);
+    },
+  });
+  const flags=territoryFlags(scene,movement,(flag,owner,revision)=>{
+    hud.territoryNotice(flag.name,owner);
+    audio.play('inversion',.62);
+  },flag=>onlineRound&&connectedOpponent.flag(flag.id));
+  const skills=fieldSkills(scene,canvas,movement,world,rival,state,feedback);
+  const map=atlas(movement,prepare,{
+    canTravel:()=>!onlineRound,
+    open:()=>openMenu('map'),travel:()=>{skills.stopView();closeMenu(true);},
+    sound(at,kind,delay){const done=skills.scheduleNoise(at,kind,delay);drain();return done;},
+    manage(id,mode,hostile,delay){
+      if(id.startsWith('portal-')) return mode==='remove'&&skills.expansion.removePortal();
+      if(mode==='observe'){
+        const device=world.deviceList().find(record=>record.id===id);
+        if(!skills.viewTower(device)) return false;
+        closeMenu();return true;
+      }
+      const done=hostile?skills.sabotage(id,mode):world.manage(id,mode,delay);
+      if(done) audio.play('use',.35);
+      return done;
+    },
+  });
+  const hud=fieldHud(movement,state,{menu:openMenu,interact,beginUse,releaseUse,cancelUse,select,capture});
+  const menu=expeditionMenu(map,state,{
+    closeMenu,closeChest,claim,buy,reset,backToLobby,
+    exchange(){if(onlineRound) return connectedOpponent.exchange();const gold=session.exchange();drain();return !!gold;},
+    allowPractice:()=>!onlineRound,
+    testGold:()=>{
+      if(onlineRound||session.state.result) return undefined;
+      session.credit(500);
+      drain();
+      return session.state.gold;
+    },
+    equipped(index){world.clearPreview();audio.play('use',.31);hud.slotFlash(index);},
+  });
+
+  function unzoom(){
+    zoom=0;opticsId=null;
+    movement.zoom(1);
+  }
+
+  function optics(id=session.owned('thermal')?'thermal':'binoculars'){
+    if(skills.opticsBlocked()){feedback('Optiques perturbées','flash');return;}
+    if(!session.owned(id)){
+      hud.note('Achète les jumelles dans la branche Traque.','binoculars');
+      return;
+    }
+    cancelUse();
+    skills.stopView();
+    world.clearPreview();
+    const enabled=opticsId!==id;
+    opticsId=enabled?id:null;
+    zoom=enabled?2:0;
+    movement.zoom(zoom||1);
+    if(zoom){session.use(id);drain();}
+    else audio.play('use',.31);
+  }
+
+  function openMenu(tab){
+    if(document.body.classList.contains('lobby-open')||menu.chest.open||session.state.result) return;
+    cancelUse();
+    if(menu.panel.open){
+      if(menu.tab()===tab) closeMenu(); else menu.go(tab);
+      return;
+    }
+    world.clearPreview();
+    world.clearOpening();
+    skills.stopView();
+    unzoom();
+    movement.pause(false);
+    menu.open(tab);
+  }
+
+  function backToLobby(){
+    cancelUse();
+    world.clearPreview();
+    world.clearOpening();
+    world.closeChest();
+    skills.stopView();
+    unzoom();
+    movement.pause(false);
+    if(!onlineRound&&startTime!==null) practicePausedAt??=performance.now();
+    for(const dialog of [menu.panel,menu.chest,context,end]) if(dialog.open) dialog.close();
+    connectedOpponent.open();
+    if(!onlineRound&&session.state.result) document.querySelector('#enter-label').textContent='Nouvel essai solo';
+  }
+
+  function enterPractice(){
+    document.body.classList.remove('lobby-open');
+    if(practicePausedAt!==null&&startTime!==null) startTime+=performance.now()-practicePausedAt;
+    practicePausedAt=null;
+    if(session.state.result) reset();
+    else movement.resume();
+  }
+
+  function closeMenu(travel=false) {
+    if(menu.panel.open) menu.panel.close();
+    if(!session.state.result&&(travel||movement.hasStarted())) movement.resume();
+    else document.querySelector('#enter').focus({preventScroll:true});
+  }
+
+  function presentChest(entity) {
+    if(!entity||menu.panel.open||menu.chest.open) return;
+    cancelUse();
+    world.clearPreview();
+    unzoom();
+    hud.done();
+    audio.play('chest');
+    movement.pause(false);
+    menu.showChest(entity);
+  }
+
+  function closeChest() {
+    if(!menu.chest.open||world.engaging()?.claiming) return;
+    world.closeChest();
+    menu.chest.close();
+    movement.resume();
+  }
+
+  function claim(index){
+    if(!menu.chest.open) return;
+    const chest=world.engaging();
+    if(!chest||chest.claiming||!chest.rewards[index]) return;
+    if(!onlineRound){if(world.claim(index)){closeChest();drain();}return;}
+    chest.claiming=true;
+    connectedOpponent.claim(chest.id,accepted=>{
+      chest.claiming=false;
+      if(!menu.chest.open||world.engaging()!==chest) return;
+      if(accepted) world.claim(index);
+      closeChest();drain();
+      if(!accepted) hud.note('Coffre déjà pris ou connexion interrompue','chest');
+    },index);
+  }
+
+  function buy(id) {
+    if(onlineRound){
+      if(pendingPurchase!==null||session.availability(id)!=='available') return false;
+      if(!connectedOpponent.buy(id,session.state.spendFragments)) return false;
+      pendingPurchase=id;
+      return 'pending';
+    }
+    if(!session.purchase(id)) return false;
+    drain();
+    return true;
+  }
+
+  function canUse(){
+    return movement.isActive()&&(!onlineRound||session.state.started)&&!menu.panel.open&&!menu.chest.open&&!session.state.result;
+  }
+
+  function readyItem(id){
+    if(zoom) return;
+    const status=session.status(id);
+    if(status==='empty'){
+      hud.note('Équipe un pouvoir depuis le carnet avec E.','chest');
+      return;
+    }
+    if(status==='cooling'){
+      hud.note('Recharge · '+Math.ceil(session.cooling(id))+' s','cycle');
+      return;
+    }
+    return byId[id];
+  }
+
+  function beginUse(source){
+    if(!canUse()||charge||jetInput!==null) return;
+    const id=session.state.bar[session.state.slot];
+    if(id==='jetpack'&&!movement.observer()){
+      use();
+      if(movement.location().thrusting) jetInput=source;
+      return;
+    }
+    if(movement.observer()||!byId[id]?.throwable){use();return;}
+    if(readyItem(id)) charge={source,id,started:performance.now()};
+  }
+
+  function chargePower(now){
+    return clamp((now-charge.started)/fullChargeMs,0,1);
+  }
+
+  function releaseUse(source){
+    if(jetInput===source){jetInput=null;movement.jet(false);}
+    if(charge?.source!==source) return;
+    const power=chargePower(performance.now());
+    const id=charge.id;
+    charge=null;
+    if(session.state.bar[session.state.slot]===id) use(power);
+  }
+
+  function cancelUse(source){
+    if(source===undefined||charge?.source===source) charge=null;
+    if(source===undefined||jetInput===source){jetInput=null;movement.jet(false);}
+  }
+
+  function closeChoice(){
+    if(!context.open) return;
+    context.close();
+    if(!session.state.result) movement.resume();
+  }
+  context.addEventListener('cancel',event=>{event.preventDefault();closeChoice();});
+  document.querySelector('#power-choice-close').addEventListener('click',closeChoice);
+
+  function choosePower(id){
+    const choices=skills.expansion.choices(id);
+    if(!choices.length){feedback('Aucun double actif et accessible',id);return;}
+    movement.pause(false);
+    document.querySelector('#power-choice-title').textContent=byId[id].name;
+    contextOptions.replaceChildren(...choices.map(([value,label])=>{
+      const button=document.createElement('button');
+      button.type='button';button.textContent=label;
+      button.addEventListener('click',()=>{
+        if(skills.expansion.choose(id,value)){closeChoice();drain();}
+        else {closeChoice();feedback('La cible n’est plus disponible',id);}
+      });
+      return button;
+    }));
+    context.showModal();
+  }
+
+  function use(power){
+    if(!canUse()) return;
+    const id=session.state.bar[session.state.slot];
+    if(skills.returnOrSwitch(byId[id])) return;
+    skills.expansion.stopMorph();
+    if(id==='binoculars'||id==='thermal'){optics();return;}
+    const item=readyItem(id);
+    if(!item||item.throwable&&power===undefined) return;
+    if(['morph','substitution','ghost'].includes(id)){choosePower(id);return;}
+    if(id==='flare'){
+      openMenu('map');
+      map.planTarget('Choisis la zone à reconnaître à moins de 1 000 m.',at=>{
+        if(!skills.expansion.flare(at)) return false;
+        closeMenu();drain();return true;
+      });
+      return;
+    }
+    if(id==='sound'){
+      openMenu('map');
+      map.planSound();
+      return;
+    }
+    if(item.placement||id==='blink'||id==='falseChest'){
+      const current=world.preview();
+      if(!current||current.item.id!==item.id){
+        if(!world.placePreview(item)){
+          const {room,delay}=world.deployReady();
+          hud.note(room?'Prochain réseau dans '+Math.ceil(delay)+' s':'Cinq réseaux déjà installés',id);
+        }
+        return;
+      }
+      if(!current.at.valid){hud.note(id==='blink'?'Vise une destination libre à moins de 200 m':'Vise un sol libre à proximité',id);return;}
+      if(id==='banish'){
+        const at={...current.at};
+        openMenu('map');
+        map.planTarget('Choisis une destination dégagée à moins de 300 m du piège.',point=>{
+          const to=movement.destination(point);
+          if(!to||!world.deployBanish(at,to)) return false;
+          closeMenu();drain();return true;
+        });
+        return;
+      }
+    }
+    const action=skills.prepare(item);
+    if(action===false||!session.use(id)) return;
+    drain();
+    if(action){world.clearPreview();action();}else world.launch(item,power);
+    if(item.noise&&!item.placement&&!['blink','jetpack','portal','substitution'].includes(id)){
+      const at=movement.location();
+      world.emit(at.x,at.y,at.z,{range:item.noise,kind:id,duration:id==='jetpack'?1.1:5,self:true,continuous:id==='jetpack'});
+    }
+  }
+
+  function capture(){
+    if(!canUse()||movement.observer()) return;
+    if(session.state.seconds<protectionUntil){hud.note('Reprise protégée · '+Math.ceil(protectionUntil-session.state.seconds)+' s','net');return;}
+    cancelUse();
+    skills.capture();
+  }
+
+  function interact() {
+    if(!movement.isActive()||menu.panel.open||menu.chest.open) return;
+    if(skills.expansion.usePortal()) return;
+    if(world.preview()){use();return;}
+    const flag=flags.near(movement.location());
+    if(!movement.observer()&&flags.start(flag,session.state.seconds)){
+      if(onlineRound) connectedOpponent.beginFlag(flag.id);
+      audio.play('take',.38);
+      return;
+    }
+    const entity=world.interact();
+    if(entity) presentChest(entity);
+  }
+
+  function select(index){
+    if(!movement.isActive()) return;
+    cancelUse();
+    session.select(index);
+    skills.stopView();
+    unzoom();
+    world.clearPreview();
+  }
+
+  function reset(){
+    if(onlineRound){backToLobby();return;}
+    cancelUse();
+    world.clearPreview();
+    const seed=randomSeed();
+    session=newExpedition(seed);
+    startTime=null;
+    practicePausedAt=null;
+    lastSound=-1;
+    protectionUntil=0;pendingPurchase=null;
+    atlasTime=0;
+    unzoom();
+    menu.reset();
+    hud.reset();
+    skills.reset();flags.reset();
+    movement.reset();
+    movement.tune({capacity:100,recovery:1,jump:1,speed:1,sensitivity:Number(sensitivity.value)});
+    movement.recover(100);
+    world.reset(seed);
+    if(end.open) end.close();
+    closeMenu(true);
+    hud.note('Nouvelle expédition','cycle');
+  }
+
+  function moveAfterCapture(slot,total,winner){
+    const wasPlaying=movement.isActive()||menu.panel.open||menu.chest.open||context.open;
+    cancelUse();skills.stopView();skills.afterCapture();unzoom();
+    world.clearPreview();world.clearOpening();world.closeChest();flags.cancel();
+    for(const dialog of [menu.panel,menu.chest,context]) if(dialog.open) dialog.close();
+    const point=respawnPoint(slot,total);
+    prepare(point.x,point.z,point.yaw);
+    movement.tune({noReset:true});
+    movement.visit(point.x,point.z,point.yaw,point.pitch);
+    movement.recover(100);
+    if(wasPlaying&&!document.body.classList.contains('lobby-open')) movement.resume(false);
+    if(!onlineRound) rival.reset();
+    if(onlineRound) session.event('point',{won:winner===slot});
+  }
+
+  function drain() {
+    for(const entry of session.drain()){
+      switch(entry.type) {
+        case 'coin':
+          hud.award(entry.value);
+          if(performance.now()-receiptTime>83){
+            receiptTime=performance.now();
+            audio.play(entry.value>=20?'bag':'coin',entry.value>1?.87:.60);
+          }
+          break;
+        case 'reward':
+          hud.note(entry.spec.kind==='fragments'?'+'+entry.spec.value+' fragments d’équipement':'Récompense reçue','chest');
+          audio.play('take');
+          break;
+        case 'purchase':
+          hud.note(byId[entry.id].name+' · achat confirmé',entry.id);
+          hud.spent();
+          if(session.state.bar.includes(entry.id)) hud.slotFlash(session.state.bar.indexOf(entry.id));
+          audio.play('purchase');
+          if(menu.panel.open) menu.purchaseReceipt(entry.id);
+          break;
+        case 'use':
+          if(onlineRound) connectedOpponent.used(entry.id);
+          hud.note(byId[entry.id].name,entry.id);
+          audio.play(({turbo:'turbo',blast:'turbo',portal:'portal',blink:'portal',flare:'flare',flash:'flare',jetpack:'jet',spectre:'spectral',ghost:'spectral',morph:'spectral'})[entry.id]??'use',byId[entry.id].throwable?.31:.85);
+          break;
+        case 'territory':
+          if(entry.value){hud.territoryIncome(entry.value,entry.count);hud.award(entry.value);audio.play('bag',.68);}
+          break;
+        case 'point':
+          hud.note(entry.won?'Capture marquée · reprise protégée':'Point adverse · reprise protégée','net');
+          audio.play('take',.65);
+          if(!onlineRound){protectionUntil=session.state.seconds+respawnProtectionMs/1000;moveAfterCapture(0,session.state.score[0]+session.state.score[1],entry.won?0:1);}
+          break;
+        case 'inversion':
+          if(!onlineRound) session.territory(session.state.cycle,flags.ownedCount());
+          skills.inversion();
+          hud.flip(entry.role==='sat'?'Sat':'Chouris');
+          audio.play('inversion');
+          break;
+        case 'finish':
+          cancelUse();skills.stopView();unzoom();movement.pause(false);
+          if(menu.panel.open) menu.panel.close();
+          if(context.open) context.close();
+          if(menu.chest.open){world.closeChest();menu.chest.close();}
+          document.querySelector('#expedition-end-title').textContent=entry.won?'Capture réussie':'Le sat t’a attrapé';
+          document.querySelector('#expedition-restart').textContent='Retour au lobby';
+          document.querySelector('#expedition-end-note').textContent='Score final · '+session.state.score.join(' — ')+' · '+modes[session.state.mode].label;
+          document.querySelector('#duel-export').hidden=!onlineRound;
+          if(!end.open) end.showModal();
+          break;
+      }
+    }
+    menu.refreshEconomy();
+  }
+
+  movement.setMenuHandler(()=>openMenu('skills'));
+  document.addEventListener('pointerdown',audio.wake,{capture:true});
+  document.addEventListener('keydown',event=>{
+    if(blocksGameShortcut(event)||event.repeat||event.ctrlKey||event.metaKey||event.altKey) return;
+    const key=event.key.toLowerCase();
+    if(menu.chest.open||end.open||context.open) return;
+    if(key==='m'||key==='e'||key==='h'){
+      event.preventDefault();
+      audio.wake();
+      openMenu(key==='m'?'map':key==='h'?'controls':'inventory');
+      return;
+    }
+    if(!movement.isActive()||menu.panel.open) return;
+    if(/^Digit[1-6]$/.test(event.code)){
+      event.preventDefault();select(Number(event.code.slice(-1))-1);
+    }
+    if(key==='b'){
+      event.preventDefault();
+      optics();
+    }
+    if(key==='v'){event.preventDefault();hud.cycleMiniZoom();}
+    if(key==='+'||key==='='||key==='-'||event.code==='NumpadAdd'||event.code==='NumpadSubtract'){
+      event.preventDefault();
+      hud.adjustMiniZoom(key==='-'||event.code==='NumpadSubtract'?-1:1);
+    }
+  },{capture:true});
+  canvas.addEventListener('wheel',event=>{
+    if(!movement.isActive()) return;
+    event.preventDefault();
+    const direction=Math.sign(event.deltaY);
+    if(zoom){
+      zoom=clamp(zoom*(direction<0?1.22:.82),1.35,byId[opticsId].zoom);
+      movement.zoom(zoom);
+    }else if(direction) select(session.state.slot+direction);
+  },{passive:false});
+  document.addEventListener('mousedown',event=>{
+    if(event.button!==0||(document.pointerLockElement!==canvas&&event.target!==canvas)) return;
+    if(!canUse()) return;
+    if(movement.observer()||world.preview()) use();
+    else if(world.pending()||world.near()||skills.expansion.portalHere()||flags.near(movement.location())) interact();
+    else beginUse('mouse');
+  });
+  document.addEventListener('contextmenu',event=>{
+    if(event.target!==canvas&&document.pointerLockElement!==canvas) return;
+    event.preventDefault();capture();
+  });
+  document.addEventListener('mouseup',event=>{if(event.button===0) releaseUse('mouse');});
+  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement!==canvas) cancelUse('mouse');});
+  window.addEventListener('blur',()=>cancelUse());
+  loud.addEventListener('change',()=>{if(loud.checked)audio.wake();});
+
+  return {
+    startDuel(room,slot,own){
+      onlineRound=true;
+      cancelUse();movement.pause(false);training?.reset();trainingToggle.checked=false;
+      if(menu.panel.open) menu.panel.close();
+      if(menu.chest.open) menu.chest.close();
+      session=newExpedition(room.seed,slot===room.initialHunter?'sat':'chouris',room.mode);
+      session.score([room.scores[slot],room.scores[1-slot]],null);
+      pendingPurchase=null;protectionUntil=room.respawnAt?Math.max(0,connectedOpponent.secondsAt(room.respawnAt+respawnProtectionMs)):0;
+      startTime=null;practicePausedAt=null;lastSound=-1;atlasTime=0;
+      unzoom();menu.reset();hud.reset();skills.reset();flags.reset();world.reset(room.seed);
+      const spawn=respawnPoint(slot,room.scores[0]+room.scores[1]);
+      const point=own??spawn;
+      prepare(point.x,point.z,point.yaw);
+      movement.tune({noReset:true});
+      movement.visit(point.x,point.z,point.yaw,spawn.pitch);
+    },
+    enterPractice,
+    enterDuel(lock=true){
+      if(!onlineRound||session.state.result) return;
+      document.body.classList.remove('lobby-open');
+      movement.resume(lock);
+    },
+    duelPose(){
+      const state=session.state;
+      return {...movement.location(),started:onlineRound&&state.started,hidden:session.activeEffect('spectre'),disguised:skills.expansion.disguised()};
+    },
+    canSeeDuelTag(point){
+      return movement.isActive()&&movement.sight(point,false)&&!world.smokeBetween(movement.view(),point);
+    },
+    duelMessage(message){hud.note(message,'cycle');},
+    economyDuel(wallet,receipt){
+      if(!onlineRound) return;
+      session.syncEconomy(wallet);
+      if(receipt){
+        if(receipt.type==='purchase') pendingPurchase=null;
+        session.event(receipt.type,receipt);
+      }
+      drain();
+    },
+    walletDenied(id,offline=false){
+      if(offline){pendingPurchase=null;return;}
+      if(pendingPurchase===id) pendingPurchase=null;
+      hud.note('Achat indisponible · Vérifie ton solde et le prérequis.','coin');
+    },
+    downloadReport(report){
+      const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+      const link=document.createElement('a');
+      link.href=url;link.download='bilan-duel.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+    },
+    scoreDuel(message,slot){
+      if(!onlineRound) return;
+      const {scores,winner}=message;
+      session.score([scores[slot],scores[1-slot]],null);
+      if(winner!==null){session.finish(winner===slot);drain();return;}
+      protectionUntil=Math.max(0,connectedOpponent.secondsAt((message.at??message.respawnAt)+respawnProtectionMs));
+      moveAfterCapture(slot,message.total??scores[0]+scores[1],message.slot);
+      drain();
+    },
+    finishDuel(won){if(onlineRound){session.finish(won);drain();}},
+    receiveDuelFlag(id,own,revision){flags.sync(id,own?'player':'rival',session.state.seconds,revision);},
+    removeDuelLoot(id){world.removeLoot(id);},
+    receiveDuelSmoke(at){world.receiveSmoke(at);},
+    remoteTrace(at,fake){world.addMark(at,fake?'rival-illusion':'rival',session.state.seconds,byId.tracks.memory);},
+    remoteNetwork(at){world.remoteInstall(at);},
+    restoreCooldowns(uses){
+      const times=session.state.cooldowns;
+      for(const [id,at] of Object.entries(uses??{})){
+        times.set(id,Math.max(times.get(id)??0,at+byId[id].cooldown));
+      }
+    },
+    restoreDuelWorld(networks,illusions,slot){world.restoreOnline(networks,illusions,slot);},
+    repositionOnReconnect(point){
+      const current=movement.location();
+      if(Math.hypot(current.x-point.x,current.z-point.z)<=40) return;
+      prepare(point.x,point.z,point.yaw);
+      movement.visit(point.x,point.z,point.yaw,-.05);
+    },
+    remoteManagement(id,mode,own){if(own){if(mode==='remove') world.markSpent(id.slice(2));}else world.remoteManage(id,mode);},
+    remoteIllusions(list){world.remoteIllusions(list);},
+    illusionInspected(...args){world.illusionInspected(...args);},
+    receiveFlagCapture(data={}){return flags.receive(data,session.state.seconds);},
+    receiveOpponentEffect(id,data={}){return skills.receiveEffect(id,data);},
+    receiveOpponentNoise({x,y,z,range,kind='sound',role,continuous}){
+      world.emit(x,y,z,{range,kind,role,continuous,source:'rival',duration:2.1});
+    },
+    animate(now,time){
+      if(movement.isActive()&&!session.state.started) {
+        if(!onlineRound||connectedOpponent.launchReady()){
+          session.state.started=true;
+          startTime=now;
+        }
+        if(!artworkReady){
+          artworkReady=true;
+          setTimeout(()=>hud.setMap(map.texture()),140);
+        }
+      }
+      if(startTime!==null) session.tick(onlineRound?Math.max(0,connectedOpponent.seconds()):((practicePausedAt??now)-startTime)/1000);
+      if(zoom&&skills.opticsBlocked()) unzoom();
+      const turbo=session.activeEffect('turbo');
+      movement.tune({capacity:100,recovery:1,jump:1,turbo,speed:Math.min(skills.speed(),world.hostileSmoke(movement.location())?byId.smoke.slow:1),sprintBlocked:skills.sprintBlocked(),airBlocked:skills.airBlocked(),steady:opticsId==='thermal',
+        sensitivity:Number(sensitivity.value)});
+      const opened=world.update(time,movement.isActive()&&(!onlineRound||session.state.started));
+      audio.muffle(Math.max(world.smokeCover(),skills.smokeExposure()));
+      const flying=movement.location();
+      if(movement.isActive()&&(flying.thrusting||flying.gliding)&&now-motorAt>425){
+        audio.play(flying.thrusting?'jet':'wind',flying.thrusting?.24:.12+Math.min(flying.speed/115,.24));
+        motorAt=now;
+      }
+      if(opened) presentChest(opened);
+      if(!session.state.result) skills.step({optics:opticsId,protected:session.state.seconds<protectionUntil});
+      const n=Math.ceil(session.state.remaining);
+      const beat=session.state.cycle*(roundMs/1000)+n;
+      if(session.state.started&&n<=3&&beat!==lastSound){
+        lastSound=beat;
+        audio.play('count',.82);
+      }
+      drain();
+      flags.step(session.state.seconds,movement.location(),canUse()&&!movement.observer(),rival.position());
+      hud.update(world,zoom,charge?chargePower(now):null,skills,flags);
+      if(menu.panel.open&&menu.tab()==='map'&&now-atlasTime>110){
+        map.signals([...skills.signals(),...flags.signals()],session.state.seconds);
+        atlasTime=now;
+      }
+    },
+  };
+}
+

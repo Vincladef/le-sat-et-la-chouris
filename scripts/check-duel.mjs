@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { WebSocket } from 'ws';
+import server from '../api/duel.js';
+import { byId } from '../src/catalog.js';
+import { duelRole, duelSpawns, duelVersion, respawnPoint, respawnProtectionMs, roundMs } from '../src/duel-rules.js';
+import { fixedLoot } from '../src/loot-layout.js';
+import { regionalHeight, sites } from '../src/regions.js';
+
+if(process.env.DUEL_DATABASE_URL) throw Error('Run with the local in-memory database.');
+const realNow=Date.now;
+let clock=realNow();
+Date.now=()=>clock;
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const host='127.0.0.1:'+server.address().port;
+const sockets=[];
+function connect(){
+  const connection=new WebSocket('ws://'+host+'/api/duel',{origin:'http://'+host});
+  const received=[];
+  const point={x:0,z:0};
+  sockets.push(connection);
+  connection.on('message',buffer=>{received.push(JSON.parse(buffer));});
+  const send=(type,body={})=>connection.send(JSON.stringify({type,...body}));
+  return {connection,point,received,send,
+    async wait(type,filter=()=>true){
+      for(let n=0;n<160;n++){
+        const index=received.findIndex(message=>message.type===type&&filter(message));
+        if(index!==-1) return received.splice(index,1)[0];
+        await delay(5);
+      }
+      throw Error('Expected '+type+' · '+received.map(message=>message.type).slice(-12).join(', '));
+    }};
+}
+async function open(client){
+  await new Promise((resolve,reject)=>{client.connection.once('open',resolve);client.connection.once('error',reject);});
+}
+async function room(mode){
+  const first=connect(), second=connect();
+  await Promise.all([open(first),open(second)]);
+  first.send('hello',{version:duelVersion,action:'create',title:'Vérification',mode});
+  const created=await first.wait('ready');
+  assert.equal(created.starts,null);
+  assert.equal(created.mode,mode);
+  clock+=400;
+  first.send('lobby-ready',{value:true});
+  await first.wait('state',state=>state.ready[0]);
+  second.send('hello',{version:duelVersion,action:'join',code:created.code});
+  const guest=await second.wait('ready');
+  second.send('lobby-ready',{value:true});
+  const lobby=await first.wait('state',state=>state.starts);
+  clock=lobby.starts+30;
+  await pose(first,second,duelSpawns[0]);
+  await pose(second,first,duelSpawns[1]);
+  return {clients:[first,second],lobby,tokens:[created.token,guest.token]};
+}
+async function pose(client,other,at,yaw=0){
+  clock+=75;
+  client.send('pose',{pose:[at.x,regionalHeight(at.x,at.z),at.z,yaw,0,8]});
+  await other.wait('pose',message=>message.at===clock);
+  Object.assign(client.point,at);
+}
+async function travel(client,other,at){
+  const from={...client.point}, hops=Math.max(1,Math.ceil(Math.hypot(at.x-from.x,at.z-from.z)/14));
+  for(let i=1;i<=hops;i++){
+    clock+=270;
+    await pose(client,other,{x:from.x+(at.x-from.x)*i/hops,z:from.z+(at.z-from.z)*i/hops});
+  }
+}
+async function capture(clients,lobby,slot,expected,final=false){
+  const [chaser,target]=[clients[slot],clients[1-slot]];
+  const meeting={x:149,z:254};
+  await travel(target,chaser,meeting);
+  await travel(chaser,target,{x:meeting.x,z:meeting.z+1.6});
+  await pose(target,chaser,meeting);
+  await pose(chaser,target,{x:meeting.x,z:meeting.z+1.6});
+  assert.equal(duelRole(slot,clock,lobby.starts,lobby.initialHunter),'sat');
+  chaser.send('capture',{seen:clock-75});
+  const points=await chaser.wait('score');
+  const remote=await target.wait('score');
+  assert.deepEqual(points.scores,expected);
+  assert.deepEqual(remote.scores,expected);
+  assert.equal(points.winner,final?slot:null);
+  if(!final){
+    for(let i=0;i<clients.length;i++) await pose(clients[i],clients[1-i],respawnPoint(i,points.total));
+    clock+=500;
+    await pose(chaser,target,respawnPoint(slot,points.total));
+    chaser.send('capture',{seen:clock-75});
+    await chaser.wait('error',error=>error.code==='capture');
+  }
+  return points.at;
+}
+try{
+  let {clients:[first,second],lobby,tokens}=await room('normal');
+  const opening=fixedLoot(lobby.seed).filter(item=>item.opening&&Math.hypot(item.x-first.point.x,item.z-first.point.z)<65);
+  const chest=opening.find(item=>item.kind==='chest');
+  await travel(first,second,chest);
+  first.send('loot',{id:chest.id,choice:1});
+  const fragments=await first.wait('economy',result=>result.receipt?.type==='reward');
+  assert.equal(fragments.wallet.fragments,chest.rewards[1].value);
+  assert.equal(fragments.wallet.gold,0);
+  assert.deepEqual(fragments.wallet.owned,[]);
+  await second.wait('loot-taken',result=>result.id===chest.id);
+  assert.equal(second.received.some(result=>result.type==='economy'),false);
+  first.send('loot',{id:chest.id,choice:0});
+  await first.wait('loot-denied',result=>result.id===chest.id);
+  for(const item of opening.filter(item=>item.kind==='coin')){
+    await travel(first,second,item);
+    first.send('loot',{id:item.id});
+    const result=await first.wait('economy',event=>event.receipt?.type==='coin');
+    assert.equal(result.receipt.value,item.value);
+  }
+  first.send('loot',{id:'coin:16.80:46.00'});
+  await first.wait('loot-denied');
+  clock+=200;
+  first.send('buy',{id:'double'});
+  await first.wait('wallet-denied');
+  clock+=200;
+  first.send('buy',{id:'sound'});
+  const bought=await first.wait('economy',result=>result.receipt?.type==='purchase');
+  assert.equal(bought.wallet.owned[0],'sound');
+  assert.ok(bought.receipt.cost<byId.sound.cost);
+  assert.equal(bought.wallet.fragments,fragments.wallet.fragments-bought.receipt.fragments);
+
+  const flag=sites.find(site=>site.id==='vallon');
+  await travel(first,second,{x:flag.view[0],z:flag.view[1]});
+  first.send('flag-start',{id:flag.id});
+  await delay(10);
+  clock+=5800;
+  await pose(first,second,first.point);
+  first.send('flag',{id:flag.id});
+  await first.wait('flag',point=>point.owner===0);
+  clock=lobby.starts+roundMs+10;
+  first.send('ping',{echo:clock});
+  const payment=await first.wait('economy',event=>event.receipt?.type==='territory');
+  assert.equal(payment.receipt.value,10);
+  assert.equal(payment.wallet.gold,bought.wallet.gold+10);
+  second.send('ping',{echo:clock});
+  await second.wait('pong');
+  first.send('duel-report');
+  let {report}=await first.wait('duel-report');
+  assert.equal(report.income.territory,10);
+  assert.equal(report.choices.fragments,1);
+
+  const phase=lobby.initialHunter===0?6:7;
+  clock=lobby.starts+phase*roundMs+10;
+  first.send('ping',{echo:clock});
+  await first.wait('economy',event=>event.receipt?.type==='territory'&&event.wallet.gold>=byId.antiAir.cost);
+  clock+=200;
+  first.send('buy',{id:'antiAir'});
+  await first.wait('economy',event=>event.receipt?.id==='antiAir');
+  await pose(first,second,first.point);
+  first.send('use',{id:'antiAir'});
+  first.send('network',{kind:'antiAir',id:'network-1',at:[first.point.x,regionalHeight(first.point.x,first.point.z),first.point.z]});
+  await second.wait('network',event=>event.device?.type==='antiAir');
+  first.connection.close();
+  const resumed=connect();
+  await open(resumed);
+  resumed.send('hello',{version:duelVersion,action:'resume',code:lobby.code,token:tokens[0]});
+  const snapshot=await resumed.wait('ready');
+  assert.deepEqual(snapshot.wallet.owned,['sound','antiAir']);
+  assert.ok(snapshot.networks.some(network=>network.id==='0-network-1'));
+  assert.ok(snapshot.lastUses.antiAir>0);
+  Object.assign(resumed.point,snapshot.own);
+  first=resumed;
+
+  const list=[first,second];
+  const firstHunt=phase;
+  let at=await capture(list,lobby,0,[1,0]);
+  clock=at+respawnProtectionMs+200;
+  await capture(list,lobby,0,[2,0]);
+  clock=lobby.starts+(firstHunt+2)*roundMs+200;
+  await capture(list,lobby,0,[3,0],true);
+  first.send('duel-report');
+  ({report}=await first.wait('duel-report'));
+  assert.equal(report.captures.length,3);
+  assert.ok(report.captures.every(capture=>capture.owned.includes('sound')));
+  assert.equal(report.winner,0);
+  assert.equal(report.income.territory,(firstHunt+2)*10);
+
+  const sudden=await room('sudden');
+  const hunter=sudden.lobby.initialHunter;
+  await capture(sudden.clients,sudden.lobby,hunter,hunter===0?[1,0]:[0,1],true);
+  console.log('OK · salon à deux, fragments et choix exclusif, achats et prérequis, paiement territorial, reprise protégée, reconnexion avec économie et réseau conservés, normal à trois captures, mort subite, export des mesures.');
+}finally{
+  Date.now=realNow;
+  for(const socket of sockets) socket.terminate();
+  await new Promise(resolve=>server.close(resolve));
+}
