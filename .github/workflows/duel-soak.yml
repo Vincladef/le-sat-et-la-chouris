@@ -1,0 +1,24 @@
+name: Duel d’endurance en production
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [multiplayer-soak]
+    paths: [.github/workflows/duel-soak.yml]
+
+permissions:
+  contents: read
+
+concurrency: production-duel-soak
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --omit=dev
+      - run: npm run check:hosted -- 3600
