@@ -20,7 +20,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
   let session=newExpedition(randomSeed()), onlineRound=false, practicePausedAt=null;
   let startTime=null, receiptTime=0, lastSound=-1, zoom=0, opticsId=null, atlasTime=0, artworkReady=false;
-  let pendingPurchase=null, protectionUntil=0;
+  let protectionUntil=0;
   let charge=null, jetInput=null, motorAt=-Infinity;
   const loud=document.querySelector('#sound-toggle');
   const sensitivity=document.querySelector('#look-speed');
@@ -203,20 +203,23 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     if(!chest||chest.claiming||!chest.rewards[index]) return;
     if(!onlineRound){if(world.claim(index)){closeChest();drain();}return;}
     chest.claiming=true;
-    connectedOpponent.claim(chest.id,accepted=>{
+    connectedOpponent.claim(chest.id,(accepted,reason)=>{
       chest.claiming=false;
       if(!menu.chest.open||world.engaging()!==chest) return;
       if(accepted) world.claim(index);
       closeChest();drain();
-      if(!accepted) hud.note('Coffre déjà pris ou connexion interrompue','chest');
+      if(!accepted) hud.note(reason==='taken'?'Coffre déjà pris':'Coffre indisponible pour le moment','chest');
     },index);
   }
 
   function buy(id) {
     if(onlineRound){
-      if(pendingPurchase!==null||session.availability(id)!=='available') return false;
-      if(!connectedOpponent.buy(id,session.state.spendFragments)) return false;
-      pendingPurchase=id;
+      if(session.availability(id)!=='available'||connectedOpponent.walletBusy()) return false;
+      if(!connectedOpponent.buy(id,session.state.spendFragments)){
+        menu.purchaseNotice('La boutique attend la connexion au duel.');
+        return false;
+      }
+      menu.purchaseNotice('Achat en cours…');
       return 'pending';
     }
     if(!session.purchase(id)) return false;
@@ -394,14 +397,14 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     startTime=null;
     practicePausedAt=null;
     lastSound=-1;
-    protectionUntil=0;pendingPurchase=null;
+    protectionUntil=0;
     atlasTime=0;
     unzoom();
     menu.reset();
     hud.reset();
     skills.reset();flags.reset();
     movement.reset();
-    movement.tune({capacity:100,recovery:1,jump:1,speed:1,sensitivity:Number(sensitivity.value)});
+    movement.tune({capacity:100,recovery:1,jump:1,speed:1,noReset:false,sensitivity:Number(sensitivity.value)});
     movement.recover(100);
     world.reset(seed);
     if(end.open) end.close();
@@ -416,7 +419,6 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     for(const dialog of [menu.panel,menu.chest,context]) if(dialog.open) dialog.close();
     const point=respawnPoint(slot,total);
     prepare(point.x,point.z,point.yaw);
-    movement.tune({noReset:true});
     movement.visit(point.x,point.z,point.yaw,point.pitch);
     movement.recover(100);
     if(wasPlaying&&!document.body.classList.contains('lobby-open')) movement.resume(false);
@@ -539,7 +541,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       if(menu.chest.open) menu.chest.close();
       session=newExpedition(room.seed,slot===room.initialHunter?'sat':'chouris',room.mode);
       session.score([room.scores[slot],room.scores[1-slot]],null);
-      pendingPurchase=null;protectionUntil=room.respawnAt?Math.max(0,connectedOpponent.secondsAt(room.respawnAt+respawnProtectionMs)):0;
+      protectionUntil=room.respawnAt?Math.max(0,connectedOpponent.secondsAt(room.respawnAt+respawnProtectionMs)):0;
       startTime=null;practicePausedAt=null;lastSound=-1;atlasTime=0;
       unzoom();menu.reset();hud.reset();skills.reset();flags.reset();world.reset(room.seed);
       const spawn=respawnPoint(slot,room.scores[0]+room.scores[1]);
@@ -547,6 +549,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       prepare(point.x,point.z,point.yaw);
       movement.tune({noReset:true});
       movement.visit(point.x,point.z,point.yaw,spawn.pitch);
+      movement.recover(100);
     },
     enterPractice,
     enterDuel(lock=true){
@@ -566,15 +569,18 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       if(!onlineRound) return;
       session.syncEconomy(wallet);
       if(receipt){
-        if(receipt.type==='purchase') pendingPurchase=null;
+        if(receipt.type==='purchase') menu.purchaseNotice('');
         session.event(receipt.type,receipt);
       }
       drain();
     },
-    walletDenied(id,offline=false){
-      if(offline){pendingPurchase=null;return;}
-      if(pendingPurchase===id) pendingPurchase=null;
-      hud.note('Achat indisponible · Vérifie ton solde et le prérequis.','coin');
+    walletDenied(reason){
+      const message=({funds:'Or insuffisant.',locked:'Acquiers d’abord le prérequis.',owned:'Équipement déjà acquis.',
+        waiting:'La boutique ouvre au début du duel.',empty:'Aucun fragment à convertir.',busy:'Patiente un instant puis réessaie.',
+        offline:'Connexion interrompue. Ton solde sera resynchronisé.',timeout:'La boutique attendait le serveur. Tu peux réessayer.',
+        service:'La boutique est temporairement indisponible. Réessaie dans un instant.'})[reason]??'Achat indisponible.';
+      menu.purchaseNotice(message);
+      if(!menu.panel.open||menu.tab()!=='skills') hud.note(message,'coin');
     },
     downloadReport(report){
       const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
@@ -604,11 +610,12 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       }
     },
     restoreDuelWorld(networks,illusions,slot){world.restoreOnline(networks,illusions,slot);},
-    repositionOnReconnect(point){
+    repositionOnReconnect(point,force=false){
       const current=movement.location();
-      if(Math.hypot(current.x-point.x,current.z-point.z)<=40) return;
-      prepare(point.x,point.z,point.yaw);
-      movement.visit(point.x,point.z,point.yaw,-.05);
+      if(!force&&Math.hypot(current.x-point.x,current.z-point.z)<=40) return;
+      cancelUse();skills.stopView();world.clearPreview();world.clearOpening();
+      prepare(point.x,point.z,current.yaw);
+      movement.visit(point.x,point.z,current.yaw,current.pitch);
     },
     remoteManagement(id,mode,own){if(own){if(mode==='remove') world.markSpent(id.slice(2));}else world.remoteManage(id,mode);},
     remoteIllusions(list){world.remoteIllusions(list);},

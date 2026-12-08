@@ -627,3 +627,6 @@ body[data-low-light] #power-veil[data-mode=flash] {opacity:.18}
 
 #strategic-flag {display:block;max-width:100%;margin:3px 0;padding:4px 5px;background:#233730e8;color:#f6dfa2;border-left:2px solid #e6b959;font-size:10px;font-weight:650;line-height:1.15;text-align:right}
 #strategic-atlas {margin:0 0 7px;padding-left:7px;border-left:2px solid #a87c34;color:#674d27;font-size:11px;line-height:1.35}
+
+#shop-feedback {margin:5px 0 0;color:#6b542d;font-size:12px}
+#shop-feedback:empty {display:none}

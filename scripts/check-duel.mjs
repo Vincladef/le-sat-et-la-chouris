@@ -127,6 +127,10 @@ try{
   const opening=fixedLoot(lobby.seed).filter(item=>item.opening&&Math.hypot(item.x-first.point.x,item.z-first.point.z)<65);
   const chest=opening.find(item=>item.kind==='chest');
   await travel(first,second,chest);
+  clock+=400;
+  first.send('loot',{id:chest.id,choice:1});
+  await first.wait('loot-denied',event=>event.reason==='sync');
+  await pose(first,second,first.point);
   first.send('loot',{id:chest.id,choice:1});
   const fragments=await first.wait('economy',result=>result.receipt?.type==='reward');
   assert.equal(fragments.wallet.fragments,chest.rewards[1].value);
@@ -135,7 +139,7 @@ try{
   await second.wait('loot-taken',result=>result.id===chest.id);
   assert.equal(second.received.some(result=>result.type==='economy'),false);
   first.send('loot',{id:chest.id,choice:0});
-  await first.wait('loot-denied',result=>result.id===chest.id);
+  await first.wait('loot-denied',result=>result.id===chest.id&&result.reason==='taken');
   for(const item of opening.filter(item=>item.kind==='coin')){
     await travel(first,second,item);
     first.send('loot',{id:item.id});
@@ -145,8 +149,8 @@ try{
   first.send('loot',{id:'coin:16.80:46.00'});
   await first.wait('loot-denied');
   clock+=200;
-  first.send('buy',{id:'double'});
-  await first.wait('wallet-denied');
+  first.send('buy',{id:'double',request:1});
+  await first.wait('wallet-denied',event=>event.request===1&&event.reason==='locked');
   const flag=strategicFlag(lobby.seed,0);
   await travel(first,second,{x:flag.view[0],z:flag.view[1]});
   first.send('flag-start',{id:flag.id});
@@ -162,8 +166,8 @@ try{
   assert.equal(payment.receipt.bonus,60);
   assert.equal(payment.wallet.gold,opening.filter(item=>item.kind==='coin').reduce((total,item)=>total+item.value,0)+140);
   clock+=200;
-  first.send('buy',{id:'sound'});
-  const bought=await first.wait('economy',result=>result.receipt?.type==='purchase');
+  first.send('buy',{id:'sound',request:2});
+  const bought=await first.wait('economy',result=>result.request===2&&result.receipt?.type==='purchase');
   assert.equal(bought.wallet.owned[0],'sound');
   assert.ok(bought.receipt.cost<byId.sound.cost);
   assert.equal(bought.wallet.fragments,fragments.wallet.fragments-bought.receipt.fragments);
@@ -218,6 +222,27 @@ try{
   Object.assign(resumed.point,snapshot.own);
   first=resumed;
 
+  const anchored={x:first.point.x,z:first.point.z};
+  for(let i=0;i<5;i++){
+    clock+=200;
+    first.send('pose',{pose:[anchored.x+196,regionalHeight(anchored.x+196,anchored.z),anchored.z,0,0,8]});
+    await delay(4);
+  }
+  const corrected=await first.wait('pose-resync');
+  assert.deepEqual(corrected.position,anchored);
+  await pose(first,second,anchored);
+  first.send('wallet-sync');
+  const synchronized=await first.wait('wallet-sync',event=>event.wallet.revision===snapshot.wallet.revision);
+  assert.equal(synchronized.wallet.gold,snapshot.wallet.gold);
+  const nextCoin=fixedLoot(lobby.seed).find(item=>item.opening&&item.kind==='coin'&&Math.hypot(item.x-duelSpawns[1].x,item.z-duelSpawns[1].z)<8);
+  await travel(first,second,nextCoin);
+  first.send('loot',{id:nextCoin.id});
+  const pickup=await first.wait('economy',event=>event.receipt?.type==='coin');
+  assert.equal(pickup.wallet.gold,snapshot.wallet.gold+nextCoin.value);
+  first.send('buy',{id:'radar',request:3});
+  const newPurchase=await first.wait('economy',event=>event.request===3);
+  assert.ok(newPurchase.wallet.owned.includes('radar'));
+
   const list=[first,second];
   const firstHunt=phase;
   let at=await capture(list,lobby,0,[1,0]);
@@ -236,7 +261,7 @@ try{
   const sudden=await room('sudden');
   const hunter=sudden.lobby.initialHunter;
   await capture(sudden.clients,sudden.lobby,hunter,hunter===0?[1,0]:[0,1],true);
-  console.log('OK · salon à deux, fragments et choix exclusif, achats et prérequis, bruit graduel et leurre indiscernable, prime territoriale, reprise protégée, reconnexion avec économie et réseau conservés, normal à trois captures, mort subite, export des mesures.');
+  console.log('OK · salon à deux, fragments et choix exclusif, achats et prérequis, bruit graduel et leurre indiscernable, prime territoriale, reprise protégée, reconnexion, position recalée et achats/ramassages repris, normal à trois captures, mort subite, export des mesures.');
 }finally{
   Date.now=realNow;
   for(const socket of sockets) socket.terminate();

@@ -9,7 +9,7 @@ import { lootModels, smokeCloud } from './loot-models.js';
 import { networkArt } from './network-art.js';
 import { camouflage } from './power-effects.js';
 import { regionalHeight, wetAt, worldEdge } from './regions.js';
-import { fixedLoot, wildCell, wildLoot } from './loot-layout.js';
+import { eligibleGround, fixedLoot, wildCell, wildLoot } from './loot-layout.js';
 
 const key=(x,z)=>Math.floor(x/48)+','+Math.floor(z/48);
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -42,6 +42,7 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
 
   function resource(spec){
     const {id,x,z,authored}=spec;
+    if(!authored&&actors.online?.()&&!eligibleGround(x,z)) return;
     const y=movement.surface(x,z);
     if(!Number.isFinite(y)) return;
     if(!authored&&(y<wetAt(x,z)+.30||Math.abs(movement.surface(x+.68,z)-y)>1.16||
@@ -156,11 +157,11 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
     if(actors.claimLoot){
       entity.pending=true;
       const current=getSession();
-      actors.claimLoot(entity.id,accepted=>{
+      actors.claimLoot(entity.id,(accepted,reason)=>{
         entity.pending=false;
         if(current!==getSession()) return;
         if(accepted) awardCoin(entity,getSession().state.seconds);
-        else entity.retryAt=getSession().state.seconds+2;
+        else entity.retryAt=getSession().state.seconds+(reason==='sync'?.45:2);
       });
     }else awardCoin(entity,time);
   }

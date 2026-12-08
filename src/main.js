@@ -75,10 +75,11 @@ function boot() {
 
   function draw(now) {
     if(contextLost) return;
-    const delta=Math.min((now-previous)/1000,.047);
+    const frameSeconds=Math.max(0,(now-previous)/1000);
+    const delta=Math.min(frameSeconds,.047);
     previous=now;
     elapsed+=delta;
-    movement.step(delta);
+    movement.step(delta,Math.min(frameSeconds,.25));
     game.animate(now,elapsed);
     duel.step(now);
     region.animate(elapsed,camera.position,camera.rotation.y);

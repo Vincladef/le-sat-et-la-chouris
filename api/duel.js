@@ -6,7 +6,7 @@ import { WebSocketServer } from 'ws';
 import pg from 'pg';
 import { regionalHeight, sites } from '../src/regions.js';
 import { captureCheck, defaultMode, duelRole, duelVersion, initialHunter, modes, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
-import { acquire, chooseReward, coinTier, exchangeFragments, gather, newWallet, settleTerritory, walletView } from '../src/economy.js';
+import { acquire, chooseReward, coinTier, exchangeFragments, gather, newWallet, quote, settleTerritory, walletView } from '../src/economy.js';
 import { fixedLoot, findLoot, eligibleGround } from '../src/loot-layout.js';
 import { byId, fakeNoises } from '../src/catalog.js';
 import { newTelemetry, observeDuel, recordCapture, recordDecision, recordUse, reportDuel } from '../src/duel-telemetry.js';
@@ -47,10 +47,10 @@ const connection=process.env.DUEL_DATABASE_URL;
 const subscription=connection?new URL(connection):null;
 // LISTEN must keep one PostgreSQL session. Pooled query connections use transaction mode.
 if(subscription) subscription.hostname=subscription.hostname.replace(/-pooler(?=\.)/,'');
-const pool=connection?new pg.Pool({connectionString:connection,max:8,idleTimeoutMillis:10_000,connectionTimeoutMillis:9000}):null;
+const pool=connection?new pg.Pool({connectionString:connection,max:8,idleTimeoutMillis:10_000,connectionTimeoutMillis:9000,keepAlive:true,maxLifetimeSeconds:180}):null;
 const instance=identity();
 const memory=new Map(), live=new Map();
-let schemaReady, listening, listener;
+let schemaReady, listening, relayRetryAt=0;
 pool?.on('error',()=>{});
 
 function forward(event){
@@ -105,23 +105,36 @@ function forward(event){
   }
 }
 
-async function database(subscribe=true){
+function maintainRelay(){
+  if(!pool||listening||Date.now()<relayRetryAt) return;
+  const client=new pg.Client({connectionString:subscription.href,connectionTimeoutMillis:9000,keepAlive:true});
+  const reset=()=>{
+    if(listening!==attempt) return;
+    listening=null;
+    relayRetryAt=Date.now()+1500;
+    client.end().catch(()=>{});
+  };
+  const attempt=Promise.resolve().then(async()=>{
+    await client.connect();
+    await client.query('LISTEN duel_stream');
+  }).catch(reset);
+  listening=attempt;
+  client.on('error',reset);
+  client.on('end',reset);
+  client.on('notification',({payload})=>{
+    const event=JSON.parse(payload);
+    if(event.instance!==instance) forward(event);
+  });
+}
+
+async function database(){
   if(!pool){if(process.env.VERCEL) throw Error('Configuration Duel absente');return;}
-  schemaReady??=pool.query(schema).catch(error=>{schemaReady=null;throw error;});
+  schemaReady??=pool.query('SELECT '+lobbyFields.join(', ')+' FROM duel_rooms LIMIT 0')
+    .catch(error=>{
+      if(error.code==='42P01'||error.code==='42703') return pool.query(schema);
+      throw error;
+    }).catch(error=>{schemaReady=null;throw error;});
   await schemaReady;
-  if(!subscribe) return;
-  listening??=(async()=>{
-    listener=new pg.Client({connectionString:subscription.href,connectionTimeoutMillis:9000});
-    const reset=()=>{listening=null;for(const room of live.values()) for(const socket of room.sockets) socket.close(1012);};
-    listener.on('error',reset);
-    await listener.connect();
-    listener.on('notification',({payload})=>{
-      const event=JSON.parse(payload);
-      if(event.instance!==instance) forward(event);
-    });
-    await listener.query('LISTEN duel_stream');
-  })().catch(error=>{listening=null;throw error;});
-  await listening;
 }
 
 function publish(room,kind,body,from=-1){
@@ -223,7 +236,8 @@ async function lobbySignal(socket,ready){
   const {room,slot,link}=socket, side=seat(slot);
   const payments=[];
   const record=await updateRoom(room.record.code,row=>{
-    if(row[side+'_link']!==link||row.winner!==null) return false;
+    if(row[side+'_link']!==link) return false;
+    if(row.winner!==null) return true;
     const now=Date.now();
     row[side+'_seen']=now;
     if(row.starts&&now>=Number(row.starts)){
@@ -242,7 +256,14 @@ async function lobbySignal(socket,ready){
     }
     return true;
   });
-  if(record) sendPayments(room,record,payments);
+  if(record){
+    sendPayments(room,record,payments);
+    const wallet=record.match.wallets[slot];
+    if(wallet.revision>socket.walletRevision) sendWallet(socket,wallet);
+    const total=record.match.scores.reduce((sum,score)=>sum+score,0);
+    if(total>room.total) forward({code:record.code,kind:'score',from:-1,body:{total,scores:record.match.scores,
+      at:record.match.respawnAt,winner:record.winner,slot:record.match.telemetry.captures.at(-1)?.slot}});
+  }
   if(record&&(!record.starts||Date.now()<Number(record.starts))) publish(room,'state',publicState(record));
 }
 
@@ -275,6 +296,7 @@ async function enter(socket,msg){
   socket.joining=true;
   try{
     await database();
+    maintainRelay();
     if(socket.readyState!==1) return;
     if(msg.version!==lobbyVersion){error(socket,'reload');return;}
     const token=typeof msg.token==='string'&&/^[\w-]{32}$/.test(msg.token)?msg.token:identity();
@@ -379,15 +401,18 @@ function sendPayments(room,row,payments){
 
 async function lootClaim(socket,msg,position,now){
   const {room,slot}=socket;
-  const denied=()=>send(socket,{type:'loot-denied',id:msg.id});
+  const denied=reason=>send(socket,{type:'loot-denied',id:msg.id,reason});
   const loot=findLoot(Number(room.record.seed),msg.id,room.fixed);
-  if(!loot||room.loot.has(msg.id)||Math.hypot(loot.x-position.x,loot.z-position.z)>3.55||
-    loot.kind==='chest'&&!Number.isInteger(msg.choice)) return denied();
+  if(room.loot.has(msg.id)) return denied('taken');
+  if(!loot||loot.kind==='chest'&&!Number.isInteger(msg.choice)) return denied('invalid');
+  if(Math.hypot(loot.x-position.x,loot.z-position.z)>3.55) return denied('range');
   const reward=loot.rewards?.[msg.choice];
-  if(loot.kind==='chest'&&!reward) return denied();
+  if(loot.kind==='chest'&&!reward) return denied('invalid');
   const payments=[];
+  let conflict=false;
   const row=await updateRoom(room.record.code,record=>{
-    if(!playing(record,socket,now)||Object.hasOwn(record.match.claims,msg.id)) return false;
+    if(!playing(record,socket,now)) return false;
+    if(Object.hasOwn(record.match.claims,msg.id)){conflict=true;return false;}
     payments.push(...territoryPayments(record,now));
     const wallet=record.match.wallets[slot];
     record.match.claims[msg.id]=slot;
@@ -396,7 +421,7 @@ async function lootClaim(socket,msg,position,now){
     recordDecision(record.match.telemetry,slot,reward?'coffre':'pickup',elapsed(record,now));
     return true;
   });
-  if(!row) return denied();
+  if(!row) return denied(conflict?'taken':'sync');
   sendPayments(room,row,payments);
   const receipt=reward?{type:'reward',spec:reward}:{type:'coin',value:loot.value};
   publish(room,'economy',{wallet:walletView(row.match.wallets[slot]),receipt},slot);
@@ -407,31 +432,61 @@ async function lootClaim(socket,msg,position,now){
   }
 }
 
+function sendWallet(socket,wallet){
+  socket.walletRevision=wallet.revision;
+  socket.owned=new Set(wallet.owned);
+  send(socket,{type:'wallet-sync',wallet:walletView(wallet)});
+}
+
+function walletDenied(socket,msg,reason){
+  send(socket,{type:'wallet-denied',id:msg.id,request:msg.request,reason});
+}
+
 async function manageWallet(socket,msg,now){
   const {room,slot}=socket;
-  if(now-socket.lastEconomyAction<150) return send(socket,{type:'wallet-denied',id:msg.id});
+  if(now-socket.lastEconomyAction<150) return walletDenied(socket,msg,'busy');
   socket.lastEconomyAction=now;
-  let receipt;
+  let receipt, denied;
   const payments=[];
   const row=await updateRoom(room.record.code,record=>{
     if(!playing(record,socket,now)) return false;
     payments.push(...territoryPayments(record,now));
     const wallet=record.match.wallets[slot];
     if(msg.type==='buy'){
-      const purchase=acquire(wallet,msg.id,elapsed(record,now),msg.fragments!==false);
-      if(!purchase) return false;
-      receipt={type:'purchase',id:msg.id,...purchase};
+      const id=typeof msg.id==='string'&&Object.hasOwn(byId,msg.id)?msg.id:null;
+      const item=id&&byId[id];
+      if(!item||item.requires&&!wallet.owned.includes(item.requires)) denied='locked';
+      else if(wallet.owned.includes(id)) denied='owned';
+      else if(wallet.gold<quote(wallet,id,msg.fragments!==false).cost) denied='funds';
+      else receipt={type:'purchase',id,...acquire(wallet,id,elapsed(record,now),msg.fragments!==false)};
     }else{
       const gold=exchangeFragments(wallet);
-      if(!gold) return false;
-      receipt={type:'coin',value:gold};
+      if(gold) receipt={type:'coin',value:gold};
+      else denied='empty';
     }
-    recordDecision(record.match.telemetry,slot,msg.type==='buy'?'achat':'conversion',elapsed(record,now));
+    if(receipt) recordDecision(record.match.telemetry,slot,msg.type==='buy'?'achat':'conversion',elapsed(record,now));
     return true;
   });
-  if(!row) return send(socket,{type:'wallet-denied',id:msg.id});
+  if(!row) return walletDenied(socket,msg,'waiting');
   sendPayments(room,row,payments);
-  publish(room,'economy',{wallet:walletView(row.match.wallets[slot]),receipt},slot);
+  const wallet=row.match.wallets[slot];
+  if(!receipt){
+    sendWallet(socket,wallet);
+    return walletDenied(socket,msg,denied);
+  }
+  publish(room,'economy',{wallet:walletView(wallet),receipt,request:msg.request},slot);
+}
+
+function correctRejectedPose(socket,now){
+  if(!socket.rejectedSince){socket.rejectedSince=now;return;}
+  if(now-socket.rejectedSince<700||now-(socket.lastCorrection??-Infinity)<1800) return;
+  const {room,slot}=socket;
+  const previous=room.histories[slot].at(-1);
+  if(previous&&now-previous.at<700) return;
+  const saved=socket.respawnTotal===room.total?socket.savedPose:null;
+  const anchor=previous??saved??respawnPoint(slot,room.total);
+  socket.lastCorrection=now;
+  send(socket,{type:'pose-resync',position:{x:anchor.x,z:anchor.z}});
 }
 
 async function attemptCapture(socket,seen,now){
@@ -649,6 +704,7 @@ async function message(socket,msg){
   const {room,slot}=socket;
   if(msg.type==='ping'){
     send(socket,{type:'pong',echo:msg.echo,now});
+    if(room) maintainRelay();
     if(room&&now-socket.lastPresence>3200){socket.lastPresence=now;await lobbySignal(socket);}
     return;
   }
@@ -660,15 +716,32 @@ async function message(socket,msg){
     if(row?.[seat(slot)+'_link']===socket.link&&row.starts) send(socket,{type:'duel-report',report:reportDuel(row,slot,now)});
     return;
   }
-  if(!room||!room.record.starts||now<room.record.starts||room.record.winner!==null) return;
+  if(msg.type==='wallet-sync'&&room){
+    if(now-(socket.lastWalletSync??-Infinity)<800) return;
+    socket.lastWalletSync=now;
+    const row=await getRoom(room.record.code);
+    if(row?.[seat(slot)+'_link']===socket.link) sendWallet(socket,row.match.wallets[slot]);
+    return;
+  }
+  if(!room||!room.record.starts||now<room.record.starts||room.record.winner!==null){
+    if(msg.type==='buy'||msg.type==='exchange') walletDenied(socket,msg,'waiting');
+    if(msg.type==='loot') send(socket,{type:'loot-denied',id:msg.id,reason:'sync'});
+    return;
+  }
   if(msg.type==='pose'){
     const pose=validPose(socket,msg.pose,now);
-    if(pose) publish(room,'pose',pose,slot);
+    if(pose){
+      socket.rejectedSince=null;
+      publish(room,'pose',pose,slot);
+    }else correctRejectedPose(socket,now);
     return;
   }
   if(msg.type==='buy'||msg.type==='exchange') return manageWallet(socket,msg,now);
   const position=room.histories[slot].at(-1);
-  if(!position||now-position.at>350) return;
+  if(!position||now-position.at>350){
+    if(msg.type==='loot') send(socket,{type:'loot-denied',id:msg.id,reason:'sync'});
+    return;
+  }
   if(msg.type==='capture') return attemptCapture(socket,msg.seen,now);
   if(msg.type==='loot') return lootClaim(socket,msg,position,now);
   if(msg.type==='use'&&typeof msg.id==='string'&&Object.hasOwn(byId,msg.id)&&socket.owned.has(msg.id)){
@@ -766,8 +839,11 @@ ws.on('connection',socket=>{
     let input;
     try{input=JSON.parse(buffer.toString());}catch{return;}
     message(socket,input).catch(errorValue=>{
-      console.error('Duel error',errorValue.code??errorValue.name);
-      error(socket,'service');
+      const lookup=['connection','timeout','terminated','disconnect','network'].find(word=>errorValue.message?.toLowerCase().includes(word));
+      console.error('Duel error',String(input?.type??'unknown').replace(/[^a-z-]/g,'').slice(0,32),errorValue.code??errorValue.name,lookup??'operation');
+      if(input?.type==='buy'||input?.type==='exchange') walletDenied(socket,input,'service');
+      else if(input?.type==='loot') send(socket,{type:'loot-denied',id:input.id,reason:'service'});
+      else error(socket,'service');
     });
   });
   socket.on('close',()=>{

@@ -351,7 +351,7 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
     }
   }
 
-  function step(dt) {
+  function step(dt,staminaDelta=dt) {
     if(active&&dt>0){
       const down=new Set([...keys].map(key=>keyMap[key]));
       for(const action of touch.values()) down.add(action);
@@ -400,15 +400,15 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
       }
       let sprint=!attributes.sprintBlocked&&!crawling&&!wading&&!flying&&!glide&&sprintEnabled&&(forward!==0||right!==0)&&(!exhausted||attributes.turbo);
       if(sprint&&!attributes.turbo){
-        stamina=Math.max(0,stamina-dt*5);
+        stamina=Math.max(0,stamina-staminaDelta*5);
         recoveryDelay=1.1;
         if(stamina===0){
           exhausted=true;
           sprintEnabled=sprint=false;
         }
-      }else if(recoveryDelay>0) recoveryDelay-=dt;
+      }else if(recoveryDelay>0) recoveryDelay-=staminaDelta;
       else {
-        stamina=Math.min(attributes.capacity,stamina+dt*3.1*attributes.recovery);
+        stamina=Math.min(attributes.capacity,stamina+staminaDelta*3.1*attributes.recovery);
         if(stamina>=attributes.capacity*.18) exhausted=false;
       }
       running=sprint;
@@ -506,8 +506,9 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
     },
     stamina:()=>({current:stamina,max:attributes.capacity,sprint:sprintEnabled,running:active&&running}),
     tune(next) {
-      stamina=clamp(stamina+Math.max(0,next.capacity-attributes.capacity),0,next.capacity);
-      attributes=next;
+      const capacity=Number.isFinite(next.capacity)&&next.capacity>0?next.capacity:attributes.capacity;
+      stamina=Number.isFinite(stamina)?clamp(stamina+Math.max(0,capacity-attributes.capacity),0,capacity):capacity;
+      attributes={...attributes,...next,capacity};
     },
     recover(value){
       stamina=Math.min(attributes.capacity,stamina+value);

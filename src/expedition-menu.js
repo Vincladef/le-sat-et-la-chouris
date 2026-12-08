@@ -9,7 +9,7 @@ const statusNames={available:'Disponible',owned:'Acquis',poor:'Or insuffisant',l
 
 export function expeditionMenu(map,getSession,actions) {
   const panel=$('#atlas'), chest=$('#chest-dialog');
-  const nav=$('#menu-tabs');
+  const nav=$('#menu-tabs'), shopFeedback=$('#shop-feedback');
   const skillList=$('#skill-nodes'), detail=$('#skill-detail'), powers=$('#powers-view');
   const mobileCatalogue=matchMedia('(max-width:760px)');
   const items=$('#inventory-items'), slots=$('#inventory-slots'), equipHelp=$('#equip-help');
@@ -20,6 +20,7 @@ export function expeditionMenu(map,getSession,actions) {
   let economyKey='';
   let tab='skills', chosen='turbo', held=null, inspected=null, dragSource=null;
   const paths=powerCatalog($('#skill-branches'),skillList,(id,reveal)=>{
+    if(chosen!==id) shopFeedback.textContent='';
     chosen=id;
     const show=reveal&&mobileCatalogue.matches;
     powers.toggleAttribute('data-detail',show);
@@ -369,8 +370,9 @@ export function expeditionMenu(map,getSession,actions) {
   $('#reset-expedition').addEventListener('click',actions.reset);
 
   return {open,go,render,showChest,panel,chest,refreshEconomy,purchaseReceipt,
+    purchaseNotice(message){shopFeedback.textContent=message;},
     tab:()=>tab,
-    reset(){held=dragSource=null;showDetails();chosen='turbo';paths.reset();testResult.textContent='';render();},
+    reset(){shopFeedback.textContent='';held=dragSource=null;showDetails();chosen='turbo';paths.reset();testResult.textContent='';render();},
   };
 }
 
