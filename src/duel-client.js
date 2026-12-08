@@ -30,7 +30,7 @@ export function onlineDuel(scene){
   let lastPong=0, handshakeTimer, walletAction=null, nextRequest=0;
   let autoEnter=false, lastHall=-Infinity, listKey='', hallPending=false, invitedCode=null;
   let jitter=0, lastSampleTime=0, lastArrival=0, snapshots=[];
-  const endpoint=new URL('/api/duel',__DUEL_SERVER_URL__||location.origin);
+  const endpoint=new URL('/api/duel',__DUEL_SERVER_URL__||location.href);
   const details=document.querySelector('#network-details');
   details.checked=localStorage.getItem('duel-network-details')==='1';
   details.addEventListener('change',()=>localStorage.setItem('duel-network-details',details.checked?'1':'0'));
