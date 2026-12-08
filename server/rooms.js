@@ -25,12 +25,12 @@ const fields=['guest','starts','host_link','guest_link','host_seen','guest_seen'
 const checkpointSql='UPDATE duel_rooms SET '+fields.map((field,i)=>field+'=$'+(i+3)).join(', ')+
   ',updated=now() WHERE code=$1 AND lobby_version=$2 AND lobby_revision<$'+(fields.indexOf('lobby_revision')+3);
 const idleExpiry=15*60_000;
-const maxRooms=256, maxPendingReads=16;
+const maxRooms=256, maxPendingReads=16, maxPendingCreates=8;
 const safeCause=error=>error.code??(error.message?.includes('timeout')?'timeout':error.name);
 const logError=(operation,error)=>console.error(JSON.stringify({event:'duel-db-error',operation,cause:safeCause(error)}));
 
 export function roomStore({connectionString,version}){
-  let schemaReady, flushing, retryAt=0, delay=800;
+  let schemaReady, flushing, retryAt=0, delay=800, creating=0;
   const records=new Map(), dirty=new Set(), loading=new Map();
   const diagnostics={available:connectionString?null:true,errors:0,writeTimeouts:0,lastWrite:null};
   const pool=connectionString?new pg.Pool({connectionString,max:4,connectionTimeoutMillis:2400,

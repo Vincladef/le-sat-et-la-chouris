@@ -1,3 +1,4 @@
+import { openDuelSocket } from './duel-transport.js';
 import { interpolatePose, poseIntervalMs, duelRole, duelVersion, modes } from './duel-rules.js';
 import { scoutFigure } from './rival.js';
 import { camouflage } from './power-effects.js';
@@ -53,7 +54,7 @@ export function onlineDuel(scene){
 
   function send(data){
     if(socket?.readyState!==WebSocket.OPEN||socket.bufferedAmount>24000&&data.type==='pose') return false;
-    socket.send(JSON.stringify(data));return true;
+    socket.send(JSON.stringify(data),data.type==='capture'||data.type==='loot'||data.type==='flag');return true;
   }
 
   function settleClaim(id,accepted,reason){
@@ -80,7 +81,9 @@ export function onlineDuel(scene){
     const player=game?.duelPose();
     if(!player?.started||room.winner!==null) return false;
     const bits=Number(player.crawling)+2*Number(player.hidden)+4*Number(player.disguised)+8*Number(player.grounded)+16*Number(player.flying);
-    if(!send({type:'pose',pose:[player.x,player.y,player.z,player.yaw,player.speed,bits]})) return false;
+    const data={type:'pose',pose:[player.x,player.y,player.z,player.yaw,player.speed,bits]};
+    if(socket?.sample&&socket.readyState===WebSocket.OPEN) socket.sample(JSON.stringify(data));
+    else if(!send(data)) return false;
     lastPose=lastPose===-Infinity||now-lastPose>poseIntervalMs*2?now:lastPose+poseIntervalMs;
     return true;
   }
@@ -231,6 +234,7 @@ export function onlineDuel(scene){
     switch(message.type){
       case 'ready': {
         clearTimeout(handshakeTimer);
+        socket?.joined?.();
         const first=room?.code!==message.code;
         const lastRespawn=room?.respawnAt??0;
         room=message;slot=message.slot;online=true;lastPong=performance.now();lastPose=-Infinity;reconnectDelay=600;connecting(false);
@@ -321,6 +325,7 @@ export function onlineDuel(scene){
         if(!room||message.at<=room.respawnAt) break;
         Object.assign(room,{scores:message.scores,respawnAt:message.at,winner:message.winner});
         ghost=null;snapshots=[];lastArrival=0;renderAt=null;
+        if(message.winner!==null) socket?.sample?.(null);
         game?.scoreDuel(message,slot);
         updateLobby();
         break;
@@ -364,7 +369,7 @@ export function onlineDuel(scene){
     if(!room) connecting(true);
     const socketUrl=new URL(endpoint);
     socketUrl.protocol=endpoint.protocol==='https:'?'wss:':'ws:';
-    const current=new WebSocket(socketUrl);
+    const current=openDuelSocket(socketUrl);
     socket=current;
     handshakeTimer=setTimeout(()=>{if(socket===current&&!online) current.close();},17_000);
     current.addEventListener('open',()=>{
@@ -508,7 +513,7 @@ export function onlineDuel(scene){
       needsSync=true;
     }
     if(needsSync) send({type:'wallet-sync'});
-    if(now-lastPing>1000){lastPing=now;send({type:'ping',echo:Date.now()});}
+    if(!socket?.joined&&now-lastPing>1000){lastPing=now;send({type:'ping',echo:Date.now()});}
     sendPose(now);
   }
   return {
@@ -565,7 +570,11 @@ export function onlineDuel(scene){
     flag(id){send({type:'flag',id});return true;},
     warp(reason){send({type:'warp',reason});},
     report(signal){if(signal.source==='player'&&(signal.fake||!signal.kind.startsWith('collect-'))) send({type:'noise',kind:signal.kind,range:signal.range,continuous:signal.continuous,fake:signal.fake,scripted:signal.scripted,at:[signal.x,signal.y,signal.z]});},
-    capture(){return ghost&&seen!==null&&send({type:'capture',seen});},
+    capture(){
+      if(!ghost||seen===null) return false;
+      sendPose(performance.now());
+      return send({type:'capture',seen});
+    },
     step:render,
   };
 }

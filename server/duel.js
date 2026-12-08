@@ -27,6 +27,7 @@ const codeForRoom=()=>Array.from({length:7},()=>roomAlphabet[randomInt(roomAlpha
 const rooms=roomStore({connectionString:process.env.DUEL_DATABASE_URL,version:lobbyVersion});
 const live=new Map();
 const allowedOrigins=new Set((process.env.DUEL_ALLOWED_ORIGINS??'').split(',').map(origin=>origin.trim()).filter(Boolean));
+const boot=identity().slice(0,12);
 let draining=false;
 const getRoom=rooms.get,updateRoom=rooms.update;
 const connections={opened:0,closed:0,corrections:0,rejectedPoses:0,timeout:0};
@@ -788,7 +789,7 @@ ws.on('connection',socket=>{
     log('duel-close',{room:socket.room?.record.code,slot:socket.slot,code,rtt:Math.round(socket.rtt??0),jitter:Math.round(socket.jitter??0)});
     const room=socket.room;
     if(!room||!room.sockets.delete(socket)) return;
-    depart(socket).catch(()=>{});
+    if(!draining) depart(socket).catch(error=>log('duel-depart-error',{cause:error.code??error.name}));
     if(!room.sockets.size){
       const timeout=setTimeout(()=>{if(!room.sockets.size&&live.get(room.record.code)===room) live.delete(room.record.code);},35_000);
       timeout.unref?.();

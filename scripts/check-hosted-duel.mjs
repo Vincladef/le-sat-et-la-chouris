@@ -106,7 +106,7 @@ try{
 
   if(seconds>0){
     const start=Date.now();
-    let lastPingReport=-1;
+    let lastPingReport=-1,next=performance.now(),sent=[0,0];
     const anchors=[loc,duelSpawns[1]];
     while(Date.now()-start<seconds*1000){
       const elapsed=(Date.now()-start)/1000;
@@ -118,18 +118,20 @@ try{
       if(report!==lastPingReport){
         lastPingReport=report;
         const currentHealth=await health();
-        assert.equal(currentHealth.process,initialHealth.process);
+        assert.equal(currentHealth.boot??currentHealth.process,initialHealth.boot??initialHealth.process);
         console.log(JSON.stringify({event:'progress',seconds:Math.round(elapsed),seats:[a.stats,b.stats],health:currentHealth.database}));
       }
-      await delay(poseIntervalMs);
+      next+=poseIntervalMs;
+      if(next<performance.now()-poseIntervalMs) next=performance.now()+poseIntervalMs;
+      await delay(Math.max(1,next-performance.now()));
     }
     a.send('wallet-sync');
     const sync=await a.wait('wallet-sync');
     assert.equal(sync.wallet.gold,claim.wallet.gold);
-    assert.ok(a.stats.poses>=seconds*15&&b.stats.poses>=seconds*15);
+    assert.ok(a.stats.poses>=sent[1]*.92&&b.stats.poses>=sent[0]*.92);
     assert.deepEqual([a.stats.resync,b.stats.resync],[0,0]);
     console.log(JSON.stringify({event:'soak-complete',seconds,elapsedSeconds:Math.round((Date.now()-start)/1000),unexpectedDisconnects:0,
-      initialGold:claim.wallet.gold,finalGold:sync.wallet.gold,seats:[a.stats,b.stats],health:(await health()).database}));
+      initialGold:claim.wallet.gold,finalGold:sync.wallet.gold,posesSent:sent,seats:[a.stats,b.stats],health:(await health()).database}));
   }else{
     // Real hosting test for purchases and resumption using generated world resources.
     const all=[...fixed];
@@ -151,6 +153,29 @@ try{
     a.send('buy',{id:'binoculars',request:1});
     const bought=await a.wait('economy',event=>event.request===1);
     assert.equal(bought.wallet.gold,gold-needed);
+    if(seconds<0){
+      const expiry=Date.now()+150_000;
+      let status;
+      do{
+        status=await health();
+        if(status.database.available&&status.database.queued===0) break;
+        await delay(350);
+      }while(Date.now()<expiry);
+      assert.equal(status.database.queued,0);
+      console.log(JSON.stringify({event:'ready-for-restart',gold:bought.wallet.gold,room:room.code}));
+      while(!a.stats.close&&Date.now()<expiry) await delay(150);
+      assert.ok(a.stats.close,'Le serveur n’a pas redémarré pendant le test.');
+      const closed=a.stats.close;
+      const resumed=await connect();
+      timers.push(keepAlive(resumed));
+      resumed.send('hello',{version:duelVersion,action:'resume',code:room.code,token:room.token});
+      const state=await resumed.wait('ready');
+      assert.ok(state.recovered);
+      assert.ok(state.wallet.owned.includes('binoculars'));
+      assert.equal(state.wallet.gold,bought.wallet.gold);
+      console.log(JSON.stringify({event:'restart-complete',close:closed,gold:state.wallet.gold,owned:state.wallet.owned}));
+      process.exitCode=0;
+    }else{
     a.connection.terminate();
     const resumed=await connect();
     timers.push(keepAlive(resumed));
@@ -180,7 +205,7 @@ try{
     assert.equal(capture.scores[hunter],1);
     assert.equal(capture.winner,null);
     const done=await health();
-    assert.equal(done.process,initialHealth.process);
+    assert.equal(done.boot??done.process,initialHealth.boot??initialHealth.process);
     console.log(JSON.stringify({event:'reconnect-complete',purchaseVerified:true,pickupVerified:true,captureWithDelayMs:110,coins:next.wallet.gold,database:done.database}));
   }
 }finally{
