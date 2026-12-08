@@ -315,7 +315,10 @@ function relayAvailable(room,slot,from,to){
 
 function travelDanger(room,slot,position,now){
   const enemy=room.histories[1-slot].at(-1);
-  return enemy&&now-enemy.at<650&&gap(enemy,position)<territoryTuning.transportDanger&&Math.abs(enemy.y-position.y)<5;
+  if(!enemy||enemy.hidden||enemy.disguised||now-enemy.at>=650||gap(enemy,position)>=territoryTuning.transportDanger||
+    Math.abs(enemy.y-position.y)>captureTuning.vertical||
+    duelRole(1-slot,now,room.record.starts,initialHunter(room.record.seed))!=='sat') return false;
+  return captureWorld.clear({...enemy,y:enemy.y+1.4},{...position,y:position.y+1.1})&&!captureInSmoke(room,enemy,position,now);
 }
 
 function requestTravel(socket,msg,position,now){

@@ -53,6 +53,7 @@ export function fieldHud(movement,getSession,actions) {
   const compass=fieldCompass(), capturePrompt=document.querySelector('#capture-prompt');
   const holdings=document.querySelector('#holdings-ledger'), alert=document.querySelector('#territory-alert');
   let attack=null, attackUntil=0;
+  let scoredUntil=0;
   let flagNoticeUntil=0;
   const capture=document.querySelector('#touch-capture');
   const map=document.querySelector('#mini-map');
@@ -75,7 +76,7 @@ export function fieldHud(movement,getSession,actions) {
   miniOut.addEventListener('click',()=>setOverview(overview-1));
   setOverview(0);
   document.querySelector('#open-inventory').addEventListener('click',()=>actions.menu('inventory'));
-  prompt.addEventListener('click',actions.interact);
+  prompt.addEventListener('click',()=>actions.beginUse('prompt'));
   capture.addEventListener('click',actions.capture);
   capturePrompt.addEventListener('click',actions.capture);
   alert.addEventListener('click',()=>{if(attack) actions.alert(attack.id);});
@@ -185,6 +186,10 @@ export function fieldHud(movement,getSession,actions) {
       alert.querySelector('span').textContent=sitesById[next.id]?.name??'';
       alert.querySelector('progress').value=next.progress;
     },
+    captureFeedback(won){
+      scoredUntil=performance.now()+800;
+      score.dataset.point=won?'won':'lost';
+    },
     slotFlash(index){flashing=index;flashUntil=performance.now()+560;},
     done(){tutorialDone=true;},
     flip(value){
@@ -197,6 +202,7 @@ export function fieldHud(movement,getSession,actions) {
       recent=flashEnd=gainEnd=0;
       spentUntil=flashUntil=flagNoticeUntil=0;
       attack=null;attackUntil=0;
+      scoredUntil=0;delete score.dataset.point;
       document.body.classList.remove('capture-ready');
     },
     update(world,zoom,throwCharge,skills,flags,hunt){
@@ -228,6 +234,7 @@ export function fieldHud(movement,getSession,actions) {
       if(holdings.textContent!==economy) holdings.textContent=economy;
       const scoreText=state.score.join(' — ');
       if(score.textContent!==scoreText) score.textContent=scoreText;
+      if(score.dataset.point&&now>=scoredUntil) delete score.dataset.point;
       const flag=flags.progress();
       flagProgress.hidden=!flag||!active;
       if(flag){
@@ -311,12 +318,12 @@ export function fieldHud(movement,getSession,actions) {
       }
       const pending=world.pending(), nearby=world.near(), preview=world.preview();
       const info=pending?'Ouverture… '+Math.max(.1,pending.end-state.seconds).toFixed(1)+' s':
-        preview?(preview.item.id==='blink'?(preview.at.valid?'Confirmer la téléportation · 200 m max.':'Vise un sol dégagé · 200 m max.'):
-          preview.at.valid?'Clic pour poser '+preview.item.name.toLowerCase():'Emplacement occupé'):
         nearby?(nearby.illusion&&!nearby.chestLike?'Examiner':nearby.stage===1?'Reprendre le choix':'Ouvrir le coffre'):
-        skills.expansion.portalHere()?'Traverser le portail':!movement.observer()&&flags.near(flight)?'Capturer le drapeau':hunt.relay?'Ouvrir le relais':'';
+        skills.expansion.portalHere()?'Traverser le portail':!movement.observer()&&flags.near(flight)?'Capturer le drapeau':hunt.relay?'Ouvrir le relais':
+        preview?(preview.item.id==='blink'?(preview.at.valid?'Confirmer la téléportation · 200 m max.':'Vise un sol dégagé · 200 m max.'):
+          preview.at.valid?'Clic pour poser '+preview.item.name.toLowerCase():'Emplacement occupé'):'';
       prompt.hidden=!(info&&active)||hunt.capture;
-      prompt.disabled=!!pending||!!preview&&!preview.at.valid;
+      prompt.disabled=!!pending||info==='Emplacement occupé'||info.startsWith('Vise un sol');
       prompt.firstElementChild.textContent=preview?'●':coarse?'Toucher':'Clic';
       prompt.lastElementChild.textContent=info;
       if(now-miniTime>125){

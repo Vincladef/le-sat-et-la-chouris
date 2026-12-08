@@ -663,7 +663,12 @@ body.capture-ready #reticle {width:23px;height:23px;border:2px solid #ffdc92;bor
 #game-hud #gold-ledger {left:var(--margin)}
 #holdings-ledger {left:var(--margin);top:calc(clamp(23px,5vh,52px) + 46px);bottom:auto}
 .game-started #place {top:calc(clamp(23px,5vh,52px) + 69px)}
-#territory-alert {left:var(--margin);top:calc(clamp(23px,5vh,52px) + 100px)}
+#territory-alert {left:var(--margin);top:calc(clamp(23px,5vh,52px) + 110px)}
+#duel-indicator {top:calc(clamp(23px,5vh,52px) + 83px)}
+#capture-score[data-point] {animation:score-ink .8s ease-out;color:#ffc57f}
+#capture-score[data-point="lost"] {color:#ffa097}
+@keyframes score-ink {from{transform:scale(1.45);text-shadow:0 0 15px #f4c98d}}
+@media(prefers-reduced-motion:reduce){#capture-score[data-point] {animation:none}}
 #atlas-route {
   display:block;width:100%;margin:0 0 7px;padding:8px 10px;text-align:left;background:#e4d7b4;
   border:1px solid #aa956e;color:#344a3d;font:700 11px system-ui;
@@ -684,5 +689,6 @@ body.capture-ready #reticle {width:23px;height:23px;border:2px solid #ffdc92;bor
   #holdings-ledger {top:70px;max-width:145px;font-size:9px}
   #field-compass {left:15px;width:calc(100vw - 151px);top:110px;transform:none}
   .game-started #place {top:163px}
-  #territory-alert {top:192px}
+  #duel-indicator {top:178px}
+  #territory-alert {top:207px}
 }

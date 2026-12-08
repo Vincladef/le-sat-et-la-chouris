@@ -422,10 +422,6 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   }
 
   function chooseRelay(relay){
-    const rivalAt=rival.position();
-    if(rivalAt&&Math.hypot(relay.x-rivalAt.x,relay.z-rivalAt.z)<territoryTuning.transportDanger&&Math.abs(relay.y-rivalAt.y)<5){
-      feedback('Relais menacé · éloigne-toi de l’adversaire','cycle');return;
-    }
     if(flights.has(seat)) return;
     const reachable=reachableTerritories(relay.id,flags.controls);
     movement.pause(false);
@@ -434,7 +430,8 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     const help=document.createElement('p');
     help.textContent=flags.controls(relay.id)?'Voyage gratuit entre relais alliés reliés.':'Conquiers ce territoire pour utiliser son relais.';
     contextOptions.replaceChildren(help,...flags.signals().filter(flag=>flag.id!==relay.id)
-      .sort((a,b)=>Math.hypot(a.x-relay.x,a.z-relay.z)-Math.hypot(b.x-relay.x,b.z-relay.z)).map(flag=>{
+      .sort((a,b)=>Number(reachable.has(b.id))-Number(reachable.has(a.id))||
+        Math.hypot(a.x-relay.x,a.z-relay.z)-Math.hypot(b.x-relay.x,b.z-relay.z)).map(flag=>{
         const button=document.createElement('button');
         const to=relayAnchor(sitesById[flag.id]), distance=Math.round(Math.hypot(to.x-relay.x,to.z-relay.z));
         button.type='button';
@@ -543,6 +540,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           break;
         case 'point':
           hud.note(entry.won?'Capture marquée · reprise protégée':'Point adverse · reprise protégée','net');
+          hud.captureFeedback(entry.won);
           audio.play(entry.won?'tag':'hunted',.65);
           if(!onlineRound){protectionUntil=session.state.seconds+respawnProtectionMs/1000;moveAfterCapture(0,session.state.score[0]+session.state.score[1],entry.won?0:1);}
           break;
@@ -676,7 +674,10 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       flights.clear();search.reset();
       const {scores,winner}=message;
       session.score([scores[slot],scores[1-slot]],null);
-      if(winner!==null){session.finish(winner===slot);drain();return;}
+      if(winner!==null){
+        hud.captureFeedback(winner===slot);audio.play(winner===slot?'tag':'hunted',.65);
+        session.finish(winner===slot);drain();return;
+      }
       protectionUntil=Math.max(0,connectedOpponent.secondsAt((message.at??message.respawnAt)+respawnProtectionMs));
       moveAfterCapture(slot,message.total??scores[0]+scores[1],message.slot);
       drain();

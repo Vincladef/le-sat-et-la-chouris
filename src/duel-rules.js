@@ -46,7 +46,7 @@ export function captureCheck(attacker,target,groundHeight,clear){
   if(!attacker||!target||target.hidden||target.disguised) return false;
   const dx=target.x-attacker.x,dz=target.z-attacker.z;
   const d=Math.hypot(dx,dz);
-  if(d>captureTuning.reach||Math.abs(attacker.y-target.y)>captureTuning.vertical) return false;
+  if(Math.hypot(d,attacker.y-target.y)>captureTuning.reach||Math.abs(attacker.y-target.y)>captureTuning.vertical) return false;
   const a=attacker.y+(attacker.crawling?.56:1.55),b=target.y+(target.crawling?.44:1.16);
   const pitch=attacker.pitch??0, separation=Math.hypot(d,b-a);
   const forward=(Math.cos(pitch)*(-Math.sin(attacker.yaw)*dx-Math.cos(attacker.yaw)*dz)+Math.sin(pitch)*(b-a))/Math.max(.15,separation);
