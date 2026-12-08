@@ -176,37 +176,38 @@ try{
       console.log(JSON.stringify({event:'restart-complete',close:closed,gold:state.wallet.gold,owned:state.wallet.owned}));
       process.exitCode=0;
     }else{
-    a.connection.terminate();
-    const resumed=await connect();
-    timers.push(keepAlive(resumed));
-    resumed.send('hello',{version:duelVersion,action:'resume',code:room.code,token:room.token});
-    const state=await resumed.wait('ready');
-    assert.ok(state.wallet.owned.includes('binoculars'));
-    assert.equal(state.wallet.gold,bought.wallet.gold);
-    const target=all.filter(item=>!taken.has(item.id)&&item.kind==='coin'&&(item.authored||eligibleGround(item.x,item.z)))
-      .sort((left,right)=>distance(left,loc)-distance(right,loc))[0];
-    await walk(resumed,b,loc,target);
-    resumed.send('loot',{id:target.id});
-    const next=await resumed.wait('economy',event=>event.receipt?.type==='coin');
-    assert.equal(next.wallet.gold,bought.wallet.gold+target.value);
-    const meeting={x:149,z:254};
-    const players=[resumed,b], hunter=clock.initialHunter, targetSeat=1-hunter;
-    const positions=[target,duelSpawns[1]];
-    const hunterAt={...meeting,z:meeting.z+1.6};
-    await walk(players[targetSeat],players[hunter],positions[targetSeat],meeting);
-    await walk(players[hunter],players[targetSeat],positions[hunter],hunterAt);
-    sendPose(players[targetSeat],meeting);
-    const seen=await players[hunter].wait('pose',message=>distance(message,meeting)<.001);
-    sendPose(players[hunter],hunterAt);
-    await players[targetSeat].wait('pose',message=>distance(message,hunterAt)<.001);
-    await delay(110);
-    players[hunter].send('capture',{seen:seen.at});
-    const capture=await players[hunter].wait('score');
-    assert.equal(capture.scores[hunter],1);
-    assert.equal(capture.winner,null);
-    const done=await health();
-    assert.equal(done.boot??done.process,initialHealth.boot??initialHealth.process);
-    console.log(JSON.stringify({event:'reconnect-complete',purchaseVerified:true,pickupVerified:true,captureWithDelayMs:110,coins:next.wallet.gold,database:done.database}));
+      a.connection.terminate();
+      const resumed=await connect();
+      timers.push(keepAlive(resumed));
+      resumed.send('hello',{version:duelVersion,action:'resume',code:room.code,token:room.token});
+      const state=await resumed.wait('ready');
+      assert.ok(state.wallet.owned.includes('binoculars'));
+      assert.equal(state.wallet.gold,bought.wallet.gold);
+      const target=all.filter(item=>!taken.has(item.id)&&item.kind==='coin'&&(item.authored||eligibleGround(item.x,item.z)))
+        .sort((left,right)=>distance(left,loc)-distance(right,loc))[0];
+      await walk(resumed,b,loc,target);
+      resumed.send('loot',{id:target.id});
+      const next=await resumed.wait('economy',event=>event.receipt?.type==='coin');
+      assert.equal(next.wallet.gold,bought.wallet.gold+target.value);
+      const meeting={x:149,z:254};
+      const players=[resumed,b], hunter=clock.initialHunter, targetSeat=1-hunter;
+      const positions=[target,duelSpawns[1]];
+      const hunterAt={...meeting,z:meeting.z+1.6};
+      await walk(players[targetSeat],players[hunter],positions[targetSeat],meeting);
+      await walk(players[hunter],players[targetSeat],positions[hunter],hunterAt);
+      sendPose(players[targetSeat],meeting);
+      const seen=await players[hunter].wait('pose',message=>distance(message,meeting)<.001);
+      sendPose(players[hunter],hunterAt);
+      await players[targetSeat].wait('pose',message=>distance(message,hunterAt)<.001);
+      await delay(110);
+      players[hunter].send('capture',{seen:seen.at});
+      const capture=await players[hunter].wait('score');
+      assert.equal(capture.scores[hunter],1);
+      assert.equal(capture.winner,null);
+      const done=await health();
+      assert.equal(done.boot??done.process,initialHealth.boot??initialHealth.process);
+      console.log(JSON.stringify({event:'reconnect-complete',purchaseVerified:true,pickupVerified:true,captureWithDelayMs:110,coins:next.wallet.gold,database:done.database}));
+    }
   }
 }finally{
  for(const timer of timers) clearInterval(timer);
