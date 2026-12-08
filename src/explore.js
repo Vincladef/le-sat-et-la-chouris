@@ -139,9 +139,10 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
   window.addEventListener('keyup',e=>keys.delete(e.code));
   canvas.addEventListener('pointerdown',e=>{
     if(!active||document.pointerLockElement===canvas) return;
-    if(!coarse && e.button===0) tryLock();
     drag={id:e.pointerId,x:e.clientX,y:e.clientY};
-    canvas.setPointerCapture(e.pointerId);
+    try {canvas.setPointerCapture(e.pointerId);}
+    catch(error){if(error.name!=='InvalidStateError') throw error;}
+    if(!coarse && e.button===0) tryLock();
   });
   canvas.addEventListener('pointerup',()=>{drag=null;});
   canvas.addEventListener('pointercancel',()=>{drag=null;});
