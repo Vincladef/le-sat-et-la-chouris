@@ -1,5 +1,6 @@
-import { formatGold } from './economy.js';
-import { strategicReward } from './territory-rules.js';
+import { formatGold, territorialDividend } from './economy.js';
+import { sitesById, strategicFlag, strategicReward } from './territory-rules.js';
+import { fieldCompass } from './compass.js';
 import { byId } from './catalog.js';
 import { icon } from './game-art.js';
 import { sites, worldEdge } from './regions.js';
@@ -49,6 +50,9 @@ export function fieldHud(movement,getSession,actions) {
   const powerFill=power.querySelector('i'), powerLabel=power.querySelector('strong');
   const skillHint=document.querySelector('#skill-hint');
   const flagProgress=document.querySelector('#flag-progress'), flagNotice=document.querySelector('#flag-notice');
+  const compass=fieldCompass(), capturePrompt=document.querySelector('#capture-prompt');
+  const holdings=document.querySelector('#holdings-ledger'), alert=document.querySelector('#territory-alert');
+  let attack=null, attackUntil=0;
   let flagNoticeUntil=0;
   const capture=document.querySelector('#touch-capture');
   const map=document.querySelector('#mini-map');
@@ -73,6 +77,8 @@ export function fieldHud(movement,getSession,actions) {
   document.querySelector('#open-inventory').addEventListener('click',()=>actions.menu('inventory'));
   prompt.addEventListener('click',actions.interact);
   capture.addEventListener('click',actions.capture);
+  capturePrompt.addEventListener('click',actions.capture);
+  alert.addEventListener('click',()=>{if(attack) actions.alert(attack.id);});
   use.addEventListener('pointerdown',event=>{
     if(event.button!==0) return;
     use.setPointerCapture(event.pointerId);
@@ -166,11 +172,18 @@ export function fieldHud(movement,getSession,actions) {
       flagNotice.lastElementChild.textContent='+'+formatGold(value)+' or · '+count+(count===1?' drapeau':' drapeaux')+(bonus?' · prime +'+bonus:'');
       flagNotice.dataset.owner='player';
     },
-    territoryNotice(name,owner){
+    territoryNotice(name,owner,count,links,rise){
       flagNoticeUntil=performance.now()+5200;
-      flagNotice.lastElementChild.textContent=name;
+      flagNotice.lastElementChild.textContent=name+(owner==='player'?' · '+count+' terr. · '+links+' liaisons':'')+(rise?' · +'+rise+' or par cycle':'');
       flagNotice.firstElementChild.textContent=owner==='player'?'Drapeau capturé · toi':'Drapeau capturé · adversaire';
       flagNotice.dataset.owner=owner;
+    },
+    flagAlert(next){
+      attack=next;attackUntil=performance.now()+(next.status==='active'?1350:4800);
+      alert.firstElementChild.textContent=next.status==='active'?'Ton territoire est attaqué':
+        next.status==='captured'?'Territoire perdu':'Conquête interrompue';
+      alert.querySelector('span').textContent=sitesById[next.id]?.name??'';
+      alert.querySelector('progress').value=next.progress;
     },
     slotFlash(index){flashing=index;flashUntil=performance.now()+560;},
     done(){tutorialDone=true;},
@@ -183,8 +196,10 @@ export function fieldHud(movement,getSession,actions) {
       tutorialDone=false;cache='';
       recent=flashEnd=gainEnd=0;
       spentUntil=flashUntil=flagNoticeUntil=0;
+      attack=null;attackUntil=0;
+      document.body.classList.remove('capture-ready');
     },
-    update(world,zoom,throwCharge,skills,flags){
+    update(world,zoom,throwCharge,skills,flags,hunt){
       const session=getSession(), {state}=session, now=performance.now(), active=movement.isActive();
       node.hidden=!state.started;
       document.body.classList.toggle('game-started',state.started);
@@ -199,10 +214,18 @@ export function fieldHud(movement,getSession,actions) {
       menuGold.classList.toggle('spending',now<spentUntil);
       if(!state.started) return;
       const objective=flags.strategic();
-      if(strategic.dataset.site!==objective?.id){
-        strategic.dataset.site=objective?.id??'';
-        strategic.textContent=objective?objective.name+' · +'+strategicReward+' or':'';
-      }
+      const next=strategicFlag(state.seed,state.cycle+1), soon=state.remaining<=18;
+      const objectiveText=objective?objective.name+' · +'+strategicReward+' or'+(soon?' · Puis '+next.name:''):'';
+      if(strategic.textContent!==objectiveText) strategic.textContent=objectiveText;
+      strategic.classList.toggle('imminent',soon);
+      compass(hunt.view,hunt.clues,hunt.territories,hunt.destination,state.role,state.seconds);
+      capturePrompt.hidden=!hunt.capture||coarse;
+      document.body.classList.toggle('capture-ready',hunt.capture);
+      alert.hidden=!attack||now>=attackUntil;
+      const count=flags.ownedCount(), links=flags.links();
+      const dividend=territorialDividend(count,links,flags.controls(objective?.id));
+      const economy=count+' terr. · '+links+' liaisons · Inversion +'+dividend+' or';
+      if(holdings.textContent!==economy) holdings.textContent=economy;
       const scoreText=state.score.join(' — ');
       if(score.textContent!==scoreText) score.textContent=scoreText;
       const flag=flags.progress();
@@ -229,7 +252,7 @@ export function fieldHud(movement,getSession,actions) {
       const tip=skills.hint();
       skillHint.hidden=!tip||!active;
       if(skillHint.textContent!==tip) skillHint.textContent=tip;
-      capture.hidden=!coarse||!active||state.role!=='sat';
+      capture.hidden=!coarse||!hunt.capture;
       const n=Math.ceil(state.remaining);
       const formatted=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
       if(formatted!==oldTime){time.textContent=formatted;oldTime=formatted;}
@@ -291,14 +314,14 @@ export function fieldHud(movement,getSession,actions) {
         preview?(preview.item.id==='blink'?(preview.at.valid?'Confirmer la téléportation · 200 m max.':'Vise un sol dégagé · 200 m max.'):
           preview.at.valid?'Clic pour poser '+preview.item.name.toLowerCase():'Emplacement occupé'):
         nearby?(nearby.illusion&&!nearby.chestLike?'Examiner':nearby.stage===1?'Reprendre le choix':'Ouvrir le coffre'):
-        skills.expansion.portalHere()?'Traverser le portail':!movement.observer()&&flags.near(flight)?'Capturer le drapeau':'';
-      prompt.hidden=!(info&&active);
+        skills.expansion.portalHere()?'Traverser le portail':!movement.observer()&&flags.near(flight)?'Capturer le drapeau':hunt.relay?'Ouvrir le relais':'';
+      prompt.hidden=!(info&&active)||hunt.capture;
       prompt.disabled=!!pending||!!preview&&!preview.at.valid;
       prompt.firstElementChild.textContent=preview?'●':coarse?'Toucher':'Clic';
       prompt.lastElementChild.textContent=info;
       if(now-miniTime>125){
         miniTime=now;
-        drawMap(state.role==='sat'?'#f0aa72':'#f3d9a1',[...skills.signals(),...flags.signals()],state.seconds);
+        drawMap(state.role==='sat'?'#f0aa72':'#f3d9a1',hunt.mapMarks,state.seconds);
       }
     },
   };

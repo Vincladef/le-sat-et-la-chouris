@@ -1,10 +1,10 @@
-import { acquire, chooseReward, fragmentCap, fragmentValue, gather, goldOfferStep, newWallet, quote, settleTerritory } from '../src/economy.js';
+import { acquire, chooseReward, fragmentCap, fragmentValue, gather, goldOfferStep, newWallet, quote, settleHoldings } from '../src/economy.js';
 import { branches, byId, catalog } from '../src/catalog.js';
 import { duelRole, duelSpawns, roundMs, worldLimit } from '../src/duel-rules.js';
 import { eligibleGround, fixedLoot, wildCell, wildLoot } from '../src/loot-layout.js';
 import { regionalHeight, sites } from '../src/regions.js';
 import { random } from '../src/geometry.js';
-import { flagCaptureTime, strategicFlag, strategicReward } from '../src/territory-rules.js';
+import { connectionCount, flagDuration, strategicFlag } from '../src/territory-rules.js';
 
 const seeds=Number(process.argv[2]??64);
 const horizon=900, period=roundMs/1000;
@@ -93,7 +93,7 @@ function run(seed,map,styles,planIds){
     const intent=rng();
     if(flag&&intent<routine.flag&&(styles[player.seat]!=='collecte'||flag.score<34)){
       player.action={to:flag.site,flag:true};
-      player.time+=move(player,flag.site)+flagCaptureTime+12+rng()*9;
+      player.time+=move(player,flag.site)+flagDuration(!owners.has(flag.site.id))+12+rng()*9;
       return;
     }
     if(intent<routine.flag+routine.hunt){
@@ -130,16 +130,20 @@ function run(seed,map,styles,planIds){
     }
   }
 
+  function creditHoldings(time){
+    for(const player of players){
+      const owns=id=>owners.get(id)===player.seat;
+      const count=[...owners.keys()].filter(owns).length;
+      settleHoldings(player.wallet,time*1000,count,connectionCount(owns),owns,seed);
+    }
+  }
+
   function pay(){
     const bonusSite=strategicFlag(seed,cycle).id;
     if(owners.has(bonusSite)) strategicCycles++;
     cycle++;
-    for(const player of players){
-      const bonus=owners.get(bonusSite)===player.seat?strategicReward:0;
-      const controls=[...owners.values()].filter(owner=>owner===player.seat).length;
-      settleTerritory(player.wallet,cycle,controls,bonus);
-      buy(player,cycle*period);
-    }
+    creditHoldings(cycle*period);
+    for(const player of players) buy(player,cycle*period);
     const gap=gross(players[0].wallet)-gross(players[1].wallet);
     maxIncomeGap=Math.max(Math.abs(gap),maxIncomeGap);
     if(cycle===2&&Math.abs(gap)>=60) earlyLeader=gap>0?0:1;
@@ -152,6 +156,7 @@ function run(seed,map,styles,planIds){
     if((cycle+1)*period<=Math.min(horizon,player.time)){pay();continue;}
     const {time,action}=player;
     if(time>=horizon) break;
+    creditHoldings(time);
     player.pos=action.to;
     const nearby=distance(player.pos,enemy.pos)<50;
     if(nearby&&time-nearAt>27){

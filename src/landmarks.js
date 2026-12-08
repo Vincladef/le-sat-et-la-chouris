@@ -9,7 +9,7 @@ export function makeLandmarks(scene,height,obstacles) {
   const kit=sceneryKit(scene,height,obstacles);
   const ground=(x,z)=>[x,height(x,z)+.12,z];
   const animations=[];
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches??true;
   const loc=Object.fromEntries(sites.map(site=>[site.id,site]));
   const timber='#c0a184', chalk='#eddec6', shale='#b3a5a4', granite='#bbc0aa';
   const create=(id,build)=>{

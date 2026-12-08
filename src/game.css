@@ -630,3 +630,59 @@ body[data-low-light] #power-veil[data-mode=flash] {opacity:.18}
 
 #shop-feedback {margin:5px 0 0;color:#6b542d;font-size:12px}
 #shop-feedback:empty {display:none}
+#field-compass {
+  position:absolute;top:17px;left:50%;width:min(42vw,540px);transform:translateX(-50%);text-align:center;
+  background:linear-gradient(90deg,transparent,#182a22eb 17%,#192921ed 83%,transparent);
+  filter:drop-shadow(0 2px 3px #14211bad);color:#f5e7bd;
+}
+#field-compass[data-role="chouris"] {background:linear-gradient(90deg,transparent,#342723ed 17%,#342723ed 83%,transparent)}
+#field-compass canvas {display:block;width:100%;height:auto;mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+#field-compass output {display:inline-block;margin:0 auto 4px;padding:3px 11px;background:#1a2c25db;border-bottom:1px solid #94845d;font:700 11px system-ui}
+#field-compass output[hidden] {display:none}
+#capture-prompt {
+  position:absolute;left:50%;top:57%;transform:translateX(-50%);display:grid;gap:3px;text-align:center;padding:9px 26px 8px;
+  background:#24342be8;border:1px solid #f7d58d;border-radius:2px;color:#ffe4a6;box-shadow:0 3px 18px #131c15aa;
+}
+#capture-prompt[hidden] {display:none}
+#capture-prompt strong {font:700 clamp(17px,2.1vw,28px) Georgia,serif;text-transform:uppercase;letter-spacing:.05em}
+#capture-prompt kbd {justify-self:center}
+body.capture-ready #reticle {width:23px;height:23px;border:2px solid #ffdc92;border-radius:50%;box-shadow:0 0 0 2px #262d26}
+#holdings-ledger {
+  position:absolute;top:65px;left:16px;padding:4px 7px;background:#1b2d26df;border-left:2px solid #bc9c60;
+  color:#efd9a8;font:650 10px/1.35 system-ui;font-variant-numeric:tabular-nums;max-width:215px;
+}
+#territory-alert {position:absolute;top:90px;left:16px;display:grid;gap:3px;text-align:left;background:#392a26f2;color:#ffdfcc;border:1px solid #aa7760;padding:7px 10px}
+#territory-alert[hidden] {display:none}
+#territory-alert progress {width:100%;height:4px;accent-color:#e48a72}
+@media(max-width:780px){
+  #field-compass {top:77px;width:min(62vw,460px)}
+  #holdings-ledger {top:auto;bottom:92px;left:10px}
+}
+
+#game-hud #cycle-clock {left:calc(50% - min(21vw,270px) - 122px);top:17px;transform:none;min-width:105px}
+#game-hud #gold-ledger {left:var(--margin)}
+#holdings-ledger {left:var(--margin);top:calc(clamp(23px,5vh,52px) + 46px);bottom:auto}
+.game-started #place {top:calc(clamp(23px,5vh,52px) + 69px)}
+#territory-alert {left:var(--margin);top:calc(clamp(23px,5vh,52px) + 100px)}
+#atlas-route {
+  display:block;width:100%;margin:0 0 7px;padding:8px 10px;text-align:left;background:#e4d7b4;
+  border:1px solid #aa956e;color:#344a3d;font:700 11px system-ui;
+}
+#atlas-route:hover,#atlas-route:focus-visible {background:#f4e5bb;border-color:#637b63}
+#atlas-route[aria-pressed="true"] {border-color:#647a62;box-shadow:inset 3px 0 #738e66}
+#atlas-stage .atlas-pin[data-owner="player"] {background:#80cce8}
+#atlas-stage .atlas-pin[data-owner="rival"] {background:#ec8b7b}
+#atlas-stage .atlas-pin[data-strategic] {outline:2px solid #efc66c;outline-offset:3px}
+#power-options p {margin:0 0 8px;line-height:1.35;font-size:12px}
+#power-options {max-height:48dvh;overflow:auto}
+@media(max-width:780px){
+  #game-hud #cycle-clock {left:50%;top:12px;transform:translateX(-50%);min-width:78px}
+  #field-compass {top:89px}
+}
+@media(max-width:570px){
+  #game-hud #gold-ledger,#holdings-ledger,#territory-alert {left:15px}
+  #holdings-ledger {top:70px;max-width:145px;font-size:9px}
+  #field-compass {left:15px;width:calc(100vw - 151px);top:110px;transform:none}
+  .game-started #place {top:163px}
+  #territory-alert {top:192px}
+}

@@ -86,6 +86,8 @@ export function atlas(movement,prepare,actions) {
   const label=document.querySelector('#atlas-place-name');
   const description=document.querySelector('#atlas-place-note');
   const visit=document.querySelector('#atlas-visit');
+  const route=document.querySelector('#atlas-route');
+  route.addEventListener('click',()=>{actions.destination(actions.selected()===chosen.id?null:chosen.id);updateRoute();});
   const plus=document.querySelector('#atlas-zoom-in');
   const minus=document.querySelector('#atlas-zoom-out');
   const scale=document.querySelector('#atlas-scale');
@@ -131,7 +133,14 @@ export function atlas(movement,prepare,actions) {
     canvas.style.height=zoom*100+'%';
     canvas.style.left=(.5-centerX*zoom)*100+'%';
     canvas.style.top=(.5-centerZ*zoom)*100+'%';
-    for(let i=0;i<sites.length;i++) position(pins[i],sites[i].x,sites[i].z);
+    const territories=new Map(detected.filter(mark=>mark.kind==='territory-flag').map(mark=>[mark.id,mark]));
+    for(let i=0;i<sites.length;i++){
+      const site=sites[i], flag=territories.get(site.id);
+      position(pins[i],site.x,site.z);
+      pins[i].dataset.owner=flag?.owner??'neutral';
+      pins[i].toggleAttribute('data-strategic',!!flag?.strategic);
+      pins[i].title=site.name+(flag?.strategic?' · Objectif stratégique':flag?.owner==='player'?' · Allié':flag?.owner==='rival'?' · Adverse':' · Neutre');
+    }
     for(const entry of signals.children) position(entry,Number(entry.dataset.x),Number(entry.dataset.z));
     const size=overlay.width;
     const project=(x,z)=>[size*(.5+(normalized(x)-centerX)*zoom),size*(.5+(normalized(z)-centerZ)*zoom)];
@@ -155,6 +164,7 @@ export function atlas(movement,prepare,actions) {
     select.value=site.id;
     label.textContent=site.name;
     description.textContent=site.description;
+    updateRoute();
     for(let i=0;i<sites.length;i++) pins[i].setAttribute('aria-pressed',String(sites[i]===site));
     const dx=Math.abs(normalized(site.x)-centerX), dz=Math.abs(normalized(site.z)-centerZ);
     if(Math.max(dx,dz)*zoom>.44){
@@ -162,6 +172,12 @@ export function atlas(movement,prepare,actions) {
       centerZ=normalized(site.z);
     }
     paint();
+  }
+
+  function updateRoute(){
+    const active=actions.selected()===chosen.id;
+    route.textContent=active?'Retirer la destination':'Suivre ce lieu à la boussole';
+    route.setAttribute('aria-pressed',String(active));
   }
 
   function scaleTo(value){
@@ -192,7 +208,7 @@ export function atlas(movement,prepare,actions) {
     centerX=centerZ=.5;
     clearTarget();
     networkId='';networkKey='';
-    choose(nearest);
+    choose(sites.find(site=>site.id===actions.selected())??nearest);
   }
 
   function clearTarget(){

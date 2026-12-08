@@ -4,7 +4,8 @@ import { WebSocket } from 'ws';
 import server from '../server/duel.js';
 import { byId } from '../src/catalog.js';
 import { duelRole, duelSpawns, duelVersion, respawnPoint, respawnProtectionMs, roundMs } from '../src/duel-rules.js';
-import { allowsFlagDefense, strategicBonuses, strategicFlag } from '../src/territory-rules.js';
+import { allowsFlagDefense, flagAnchor, relayAnchor, sitesById, strategicBonuses, strategicFlag } from '../src/territory-rules.js';
+import { huntContact } from '../src/tracking.js';
 import { coinValues, flagIncome } from '../src/economy.js';
 import { soundPerception } from '../src/sound-rules.js';
 import { fixedLoot } from '../src/loot-layout.js';
@@ -58,9 +59,10 @@ async function room(mode){
 }
 async function pose(client,other,at,yaw=0,flags=8){
   clock+=75;
-  client.send('pose',{pose:[at.x,regionalHeight(at.x,at.z),at.z,yaw,0,flags]});
+  client.send('pose',{pose:[at.x,at.y??regionalHeight(at.x,at.z),at.z,yaw,0,flags]});
   await other.wait('pose',message=>message.at===clock);
   Object.assign(client.point,at);
+  if(at.y===undefined) delete client.point.y;
 }
 async function travel(client,other,at){
   const from={...client.point}, hops=Math.max(1,Math.ceil(Math.hypot(at.x-from.x,at.z-from.z)/14));
@@ -152,19 +154,21 @@ try{
   first.send('buy',{id:'double',request:1});
   await first.wait('wallet-denied',event=>event.request===1&&event.reason==='locked');
   const flag=strategicFlag(lobby.seed,0);
-  await travel(first,second,{x:flag.view[0],z:flag.view[1]});
+  await travel(first,second,flagAnchor(flag));
+  await pose(first,second,flagAnchor(flag));
   first.send('flag-start',{id:flag.id});
   await delay(10);
-  clock+=5800;
+  clock+=6150;
   await pose(first,second,first.point);
   first.send('flag',{id:flag.id});
-  await first.wait('flag',point=>point.owner===0);
+  const conquered=await first.wait('flag',point=>point.owner===0);
   clock=lobby.starts+roundMs+10;
   first.send('ping',{echo:clock});
-  const payment=await first.wait('economy',event=>event.receipt?.type==='territory');
-  assert.equal(payment.receipt.value,140);
+  const payment=await first.wait('economy',event=>event.receipt?.kind==='dividend');
+  const firstTerritoryYield=Math.floor(40*(lobby.starts+roundMs-conquered.at)/roundMs)+40;
+  assert.equal(payment.receipt.value,100);
   assert.equal(payment.receipt.bonus,60);
-  assert.equal(payment.wallet.gold,opening.filter(item=>item.kind==='coin').reduce((total,item)=>total+item.value,0)+140);
+  assert.equal(payment.wallet.gold,opening.filter(item=>item.kind==='coin').reduce((total,item)=>total+item.value,0)+60+firstTerritoryYield);
   clock+=200;
   first.send('buy',{id:'sound',request:2});
   const bought=await first.wait('economy',result=>result.request===2&&result.receipt?.type==='purchase');
@@ -192,7 +196,7 @@ try{
   await second.wait('pong');
   first.send('duel-report');
   let {report}=await first.wait('duel-report');
-  assert.equal(report.income.territory,80);
+  assert.equal(report.income.territory,firstTerritoryYield);
   assert.equal(report.income.strategic,60);
   assert.equal(report.smallCoinGold,1);
   assert.equal(report.pickups,opening.filter(item=>item.kind==='coin').length);
@@ -255,12 +259,73 @@ try{
   assert.equal(report.captures.length,3);
   assert.ok(report.captures.every(capture=>capture.owned.includes('sound')));
   assert.equal(report.winner,0);
-  assert.equal(report.income.territory,(firstHunt+2)*80);
+  assert.equal(report.income.territory,(firstHunt+1)*80+firstTerritoryYield);
   assert.equal(report.income.strategic,strategicBonuses(lobby.seed,0,firstHunt+2,id=>id===flag.id));
 
   const sudden=await room('sudden');
   const hunter=sudden.lobby.initialHunter;
   await capture(sudden.clients,sudden.lobby,hunter,hunter===0?[1,0]:[0,1],true);
+  assert.equal(huntContact({x:0,z:0},{x:0,z:20},0).kind,'near');
+  const crawl=huntContact({x:0,z:0},{x:0,z:20,crawling:true},0);
+  assert.equal(crawl.kind,'sector');
+  assert.ok(crawl.width>2);
+  assert.equal(huntContact({x:0,z:0},{x:20,z:0,crawling:true},5,crawl),crawl);
+  assert.equal(huntContact({x:0,z:0},{x:20,z:0,hidden:true},12,crawl),crawl);
+
+  const {clients:[holder,raider]}=await room('normal');
+  clock+=450;
+  await pose(holder,raider,holder.point);
+  const clue=await holder.wait('tracking',packet=>packet.contacts.length>0);
+  assert.ok(clue.contacts.every(contact=>contact.x===undefined&&contact.z===undefined&&contact.owner===undefined));
+  const valley=sitesById.vallon, shelter=sitesById.charbonniers;
+  async function standAt(actor,other,site){
+    const at=flagAnchor(site);
+    await travel(actor,other,at);
+    await pose(actor,other,at);
+  }
+  async function claimNeutral(site){
+    await standAt(holder,raider,site);
+    holder.send('flag-start',{id:site.id});
+    await delay(15);
+    clock+=6100;
+    await pose(holder,raider,holder.point);
+    await holder.wait('flag',point=>point.id===site.id&&point.owner===0);
+  }
+  await claimNeutral(valley);
+  await claimNeutral(shelter);
+  const relay=relayAnchor(shelter), landing=relayAnchor(valley);
+  await travel(holder,raider,relay);
+  holder.send('travel-start',{from:shelter.id,to:valley.id});
+  const flight=await holder.wait('travel',data=>data.status==='preparing');
+  clock=flight.depart+30;
+  await pose(holder,raider,relay);
+  await holder.wait('travel',data=>data.status==='flying');
+  clock=flight.arrive+40;
+  const arrived=await holder.wait('travel',data=>data.status==='landed');
+  assert.equal(arrived.at.x,landing.x);
+  assert.equal(arrived.at.z,landing.z);
+  await pose(holder,raider,arrived.at);
+  await travel(holder,raider,{x:landing.x+22,z:landing.z+12});
+  await standAt(raider,holder,shelter);
+  raider.send('flag-start',{id:shelter.id});
+  await delay(15);
+  clock+=2250;
+  await pose(raider,holder,raider.point);
+  const alert=await holder.wait('flag-alert',notice=>notice.status==='active');
+  assert.equal(alert.id,shelter.id);
+  assert.ok(alert.progress<.30);
+  raider.send('flag-stop');
+  await holder.wait('flag-alert',notice=>notice.status==='cancelled');
+  await pose(raider,holder,raider.point);
+  raider.send('flag-start',{id:shelter.id});
+  await delay(15);
+  clock+=12100;
+  await pose(raider,holder,raider.point);
+  await holder.wait('flag',data=>data.id===shelter.id&&data.owner===1);
+  await travel(holder,raider,landing);
+  holder.send('travel-start',{from:valley.id,to:shelter.id});
+  await holder.wait('travel-denied');
+  console.log('OK · secteurs anonymes, reptation, conquête ennemie, alerte annulée, vol autorisé puis coupure du réseau.');
   console.log('OK · salon à deux, fragments et choix exclusif, achats et prérequis, bruit graduel et leurre indiscernable, prime territoriale, reprise protégée, reconnexion, position recalée et achats/ramassages repris, normal à trois captures, mort subite, export des mesures.');
 }finally{
   Date.now=realNow;

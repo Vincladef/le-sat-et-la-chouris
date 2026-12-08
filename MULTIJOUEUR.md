@@ -11,6 +11,7 @@ Le service Render `le-sat-et-la-chouris-duel` déploie sur demande depuis `multi
 - `npm run check:hosted -- -1` vérifie la restauration d'un achat après redémarrage du service. Redéployer Render après le message `ready-for-restart` sur un créneau sans joueurs.
 - `npm run check:hosted -- 3600` garde deux WebSockets ouverts pendant une heure et mesure leurs positions reçues, leurs pings et les corrections.
 - Le workflow manuel **Duel d’endurance en production** exécute ce même test depuis GitHub Actions et conserve les résultats dans les journaux du job.
+- Le protocole 7 ajoute les secteurs de recherche, le contrôle territorial et les relais. Les anciennes invitations nécessitent un nouveau salon. Les réglages de traque, de capture et de territoire sont définis dans `src/tracking.js`, `src/duel-rules.js` et `src/territory-rules.js`.
 - `/health` expose les compteurs agrégés du transport et de la sauvegarde. L'option **Afficher les détails réseau**, dans les paramètres du jeu, affiche la gigue, l'âge de la dernière position, les corrections et le dernier code WebSocket.
 
 Le plan Render gratuit se met en veille pendant les périodes d'inactivité. L'ouverture du premier salon peut alors prendre le temps d'un démarrage à froid.

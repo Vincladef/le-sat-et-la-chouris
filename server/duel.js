@@ -1,15 +1,17 @@
-import { allowsFlagDefense, strategicBonuses } from '../src/territory-rules.js';
+import { allowsFlagDefense, connectionCount, flagAnchor, flagDuration, flagReach, relayFlight, reachableTerritories, relayAnchor, sitesById, territoryTuning } from '../src/territory-rules.js';
 import { soundFamily, soundPerception, soundRange } from '../src/sound-rules.js';
 import http from 'node:http';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { roomStore } from './rooms.js';
 import { regionalHeight, sites } from '../src/regions.js';
-import { captureCheck, defaultMode, duelRole, duelVersion, initialHunter, modes, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
-import { acquire, chooseReward, coinTier, exchangeFragments, gather, newWallet, quote, settleTerritory, walletView } from '../src/economy.js';
+import { captureCheck, captureTuning, defaultMode, duelRole, duelVersion, initialHunter, modes, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
+import { huntContact, radarArea } from '../src/tracking.js';
+import { acquire, chooseReward, coinTier, exchangeFragments, gather, newWallet, quote, settleHoldings, walletView } from '../src/economy.js';
 import { fixedLoot, findLoot, eligibleGround } from '../src/loot-layout.js';
 import { byId, fakeNoises } from '../src/catalog.js';
 import { newTelemetry, observeDuel, recordCapture, recordDecision, recordUse, reportDuel } from '../src/duel-telemetry.js';
+import { captureGeometry, collisionHeight } from './capture-world.js';
 
 const lobbyVersion=duelVersion, presenceMs=12_000, launchDelay=3500;
 const roomCode=/^[A-HJ-NP-Z2-9]{7}$/;
@@ -25,6 +27,7 @@ const identity=()=>randomBytes(24).toString('base64url');
 const digest=text=>createHash('sha256').update(text).digest('hex');
 const codeForRoom=()=>Array.from({length:7},()=>roomAlphabet[randomInt(roomAlphabet.length)]).join('');
 const rooms=roomStore({connectionString:process.env.DUEL_DATABASE_URL,version:lobbyVersion});
+const captureWorld=captureGeometry();
 const live=new Map();
 const allowedOrigins=new Set((process.env.DUEL_ALLOWED_ORIGINS??'').split(',').map(origin=>origin.trim()).filter(Boolean));
 const boot=identity().slice(0,12);
@@ -43,6 +46,9 @@ function forward(event){
     room.respawnAt=body.at;
     room.record.winner=body.winner;
     room.histories=[[],[]];
+    room.decoys=[[],[]];
+    for(const slot of room.travels.keys()) finishTravel(room,slot,'cancelled');
+    for(const client of room.sockets) client.trackSamples=null;
     room.flagAttempts.clear();
   }
   const received=kind==='pose'?room.histories[from]:null;
@@ -226,7 +232,7 @@ async function enter(socket,msg){
     const total=record.match.scores.reduce((a,b)=>a+b,0);
     if(!room){
       const fixed=fixedLoot(Number(record.seed)).filter(item=>item.authored||eligibleGround(item.x,item.z));
-      room={record,sockets:new Set(),histories:[[],[]],flagAttempts:new Map(),loot:new Set(),total,
+      room={record,sockets:new Set(),histories:[[],[]],decoys:[[],[]],smokes:[],travels:new Map(),flagAttempts:new Map(),loot:new Set(),total,
         respawnAt:record.match.respawnAt,networks:new Map(),illusions:new Map(),fixed:new Map(fixed.map(item=>[item.id,item]))};
       live.set(record.code,room);
     }else if(total>room.total){
@@ -253,14 +259,15 @@ async function enter(socket,msg){
     const claimed=Object.keys(record.match.claims);
     for(const id of claimed) room.loot.add(id);
     send(socket,{type:'ready',...state,token,slot,now:Date.now(),loot:claimed,networks:[...room.networks.values()],
-      illusions:[...room.illusions.values()],lastUses:record.match.telemetry.players[slot].lastUses,wallet:walletView(record.match.wallets[slot]),own:previous??socket.savedPose,recovered:!previous&&!!socket.savedPose});
+      illusions:[...room.illusions.values()],lastUses:record.match.telemetry.players[slot].lastUses,wallet:walletView(record.match.wallets[slot]),own:previous??socket.savedPose,recovered:!previous&&!!socket.savedPose,
+      travels:[...room.travels.values()]});
     publish(room,'state',state);
   }finally{socket.joining=false;}
 }
 
 function validPose(socket,input,now){
-  if(now-socket.lastPose<32||!Array.isArray(input)||input.length!==6) return null;
-  const [x,y,z,yaw,speed,flags]=input;
+  if(now-socket.lastPose<32||!Array.isArray(input)||input.length<6||input.length>7) return null;
+  const [x,y,z,yaw,speed,flags,pitch=0]=input;
   if(!input.every(Number.isFinite)||Math.max(Math.abs(x),Math.abs(z))>worldLimit+.01||y< -75||y>550||!Number.isInteger(flags)||flags<0||flags>31) return null;
   const previous=socket.room.histories[socket.slot].at(-1);
   const total=socket.room.total, spawn=respawnPoint(socket.slot,total);
@@ -280,27 +287,118 @@ function validPose(socket,input,now){
     }
   }
   socket.lastPose=now;
-  return {x,y,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),speed:Math.max(0,Math.min(70,speed)),at:now,warp:socket.warp,
+  return {x,y,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch:Math.max(-1.57,Math.min(1.57,pitch)),speed:Math.max(0,Math.min(70,speed)),at:now,warp:socket.warp,
     crawling:!!(flags&1),hidden:!!(flags&2),disguised:!!(flags&4),grounded:!!(flags&8),flying:!!(flags&16)};
 }
 
 const elapsed=(row,now)=>Math.max(0,(now-Number(row.starts))/1000);
 const playing=(row,socket,now)=>row.winner===null&&row.starts&&now>=Number(row.starts)&&row[seat(socket.slot)+'_link']===socket.link;
 
+function captureInSmoke(room,attacker,target,now){
+  return room.smokes.some(cloud=>cloud.end>now&&[0,.5,1].some(t=>{
+    const x=attacker.x+(target.x-attacker.x)*t,z=attacker.z+(target.z-attacker.z)*t;
+    const y=attacker.y+(target.y-attacker.y)*t+1;
+    return gap({x,z},cloud)<byId.smoke.radius&&y<regionalHeight(x,z)+17;
+  }));
+}
+
+function finishTravel(room,slot,status,at){
+  const travel=room.travels.get(slot);
+  if(!travel) return;
+  room.travels.delete(slot);
+  publish(room,'travel',{...travel,status,at});
+}
+
+function relayAvailable(room,slot,from,to){
+  return reachableTerritories(from,id=>room.record.flags[id]?.owner===slot).has(to);
+}
+
+function travelDanger(room,slot,position,now){
+  const enemy=room.histories[1-slot].at(-1);
+  return enemy&&now-enemy.at<650&&gap(enemy,position)<territoryTuning.transportDanger&&Math.abs(enemy.y-position.y)<5;
+}
+
+function requestTravel(socket,msg,position,now){
+  const {room,slot}=socket;
+  const from=Object.hasOwn(sitesById,msg.from)?sitesById[msg.from]:null,to=Object.hasOwn(sitesById,msg.to)?sitesById[msg.to]:null;
+  if(!from||!to||from===to||room.travels.has(slot)||room.flagAttempts.has(slot)||!position.grounded||
+    !relayAvailable(room,slot,from.id,to.id)||travelDanger(room,slot,position,now)){
+    send(socket,{type:'travel-denied'});return;
+  }
+  const at=relayAnchor(from);
+  if(gap(at,position)>territoryTuning.relayReach+1||Math.abs(at.y-position.y)>4){
+    send(socket,{type:'travel-denied'});return;
+  }
+  const travel={...relayFlight(at,relayAnchor(to),now),slot,origin:from.id,destination:to.id,status:'preparing'};
+  room.travels.set(slot,travel);
+  publish(room,'travel',travel);
+}
+
+function advanceTravel(room,slot,travel,now){
+  const player=[...room.sockets].find(socket=>socket.slot===slot);
+  const current=room.histories[slot].at(-1);
+  const connected=relayAvailable(room,slot,travel.origin,travel.destination);
+  if(travel.status==='preparing'){
+    if(!player||!current||now-current.at>850||gap(current,travel.from)>territoryTuning.relayReach+1||
+      !connected||travelDanger(room,slot,current,now)){
+      finishTravel(room,slot,'cancelled');return;
+    }
+    if(now<travel.depart) return;
+    travel.status='flying';
+    publish(room,'travel',travel);
+  }
+  if(now<travel.arrive) return;
+  const ground=connected?travel.to:travel.from;
+  const at={...ground,y:collisionHeight(ground.x,ground.z),at:now,warp:(current?.warp??1)+1,grounded:true,speed:0};
+  if(player){player.warp=at.warp;player.savedPose=at;}
+  publish(room,'pose',at,slot);
+  rooms.update(room.record.code,row=>{
+    row.match.resumePoses??=[null,null];
+    row.match.resumePoses[slot]=at;
+    return true;
+  });
+  finishTravel(room,slot,connected?'landed':'returned',at);
+}
+
+function updateTracking(socket,position,now){
+  if(now-(socket.lastTracking??-Infinity)<430) return;
+  socket.lastTracking=now;
+  const {room,slot}=socket;
+  const opponent=room.histories[1-slot].at(-1);
+  const enemy=opponent&&now-opponent.at<1700&&room.travels.get(1-slot)?.status!=='flying'?opponent:null;
+  const other=[...room.sockets].find(peer=>peer.slot!==slot);
+  const jammed=other?.transient?.jam>now&&enemy&&gap(position,enemy)<byId.jam.radius;
+  const candidates=[['player',enemy],...room.decoys[1-slot].filter(entry=>entry.activeUntil>now)
+    .map(entry=>[entry.id,entry])];
+  const previous=socket.trackSamples??new Map();
+  const shift=Math.sin(room.record.seed+slot+Math.floor(now/1400))*.23;
+  const samples=new Map(candidates.map(([id,target])=>[id,huntContact(position,target,now/1000,previous.get(id),jammed,
+    shift)]).filter(([,contact])=>contact?.until>now/1000));
+  for(const [id,contact] of previous) if(!candidates.some(([key])=>key===id)&&contact.until>now/1000) samples.set(id,contact);
+  socket.trackSamples=samples;
+  const contacts=[...samples.values()].sort((a,b)=>(a.bearing??0)-(b.bearing??0)).map(({at,until,...mark})=>
+    ({...mark,age:now/1000-at,life:until-now/1000}));
+  send(socket,{type:'tracking',contacts});
+  const reciprocal=other?.transient?.reciprocal>now||socket.transient?.reciprocal>now;
+  if(enemy&&reciprocal&&!jammed&&now-(socket.lastReciprocal??-Infinity)>=1900&&gap(position,enemy)<=byId.reciprocal.range){
+    socket.lastReciprocal=now;
+    const marks=candidates.map(([,candidate])=>candidate).filter(candidate=>candidate&&!candidate.hidden&&!candidate.crawling)
+      .map(candidate=>radarArea(position,candidate)).sort((a,b)=>a.x-b.x||a.z-b.z);
+    send(socket,{type:'tracking-intel',kind:'reciprocal-fix',marks});
+  }
+}
+
 function territoryPayments(row,now){
-  const cycle=Math.floor((now-Number(row.starts))/roundMs);
   return row.match.wallets.flatMap((wallet,slot)=>{
-    if(cycle<=wallet.cycle) return [];
-    const count=Object.values(row.flags).filter(flag=>flag.owner===slot).length;
-    const bonus=strategicBonuses(Number(row.seed),wallet.cycle,cycle,id=>row.flags[id]?.owner===slot);
-    const value=settleTerritory(wallet,cycle,count,bonus);
-    return [{slot,value,count,bonus}];
+    const owns=id=>row.flags[id]?.owner===slot;
+    const count=Object.keys(row.flags).filter(owns).length;
+    return settleHoldings(wallet,now-Number(row.starts),count,connectionCount(owns),owns,Number(row.seed)).map(receipt=>({slot,...receipt}));
   });
 }
 
 function sendPayments(room,row,payments){
-  for(const {slot,value,count,bonus} of payments){
-    publish(room,'economy',{wallet:walletView(row.match.wallets[slot]),receipt:{type:'territory',value,count,bonus}},slot);
+  for(const {slot,...receipt} of payments){
+    publish(room,'economy',{wallet:walletView(row.match.wallets[slot]),receipt:{type:'territory',...receipt}},slot);
   }
 }
 
@@ -401,14 +499,15 @@ async function attemptCapture(socket,seen,now){
   if(now-socket.lastTry<475) return;
   socket.lastTry=now;
   const reject=()=>error(socket,'capture');
+  if(room.travels.get(1-slot)?.status==='flying'||room.travels.get(slot)?.status==='flying') return reject();
   if(now-room.respawnAt<respawnProtectionMs||duelRole(slot,now,room.record.starts,initialHunter(room.record.seed))!=='sat') return reject();
   const actual=room.histories[slot].at(-1), other=room.histories[1-slot].at(-1);
   const allowance=Math.min(285,Math.max(190,90+(socket.rtt??0)*.65+(socket.jitter??0)*2));
   if(!actual||!other||now-actual.at>Math.max(350,allowance+75)||now-other.at>Math.max(450,allowance+110)) return reject();
   const rewind=Math.max(now-allowance,Math.min(other.at,Number.isFinite(seen)?seen:now));
   const target=poseAt(room.histories[1-slot],rewind);
-  if(!captureCheck(actual,target,regionalHeight)) return reject();
-  if(Math.hypot(actual.x-other.x,actual.z-other.z)>5.4) return reject();
+  if(!captureCheck(actual,target,collisionHeight,captureWorld.clear)||captureInSmoke(room,actual,target,now)) return reject();
+  if(gap(actual,other)>captureTuning.reach+captureTuning.latencyMargin) return reject();
   const payments=[];
   const row=await updateRoom(room.record.code,record=>{
     if(!playing(record,socket,now)||now-record.match.respawnAt<respawnProtectionMs) return false;
@@ -431,29 +530,58 @@ async function attemptCapture(socket,seen,now){
     total:row.match.scores.reduce((a,b)=>a+b,0),at:now});
 }
 
+function flagStatus(room,pending,status='active'){
+  const owner=[...room.sockets].find(peer=>peer.slot===pending.owner);
+  if(pending.alerted&&owner) send(owner,{type:'flag-alert',id:pending.id,status,progress:pending.progress/pending.duration});
+}
+
+function cancelFlag(room,slot){
+  const pending=room.flagAttempts.get(slot);
+  if(!pending) return;
+  room.flagAttempts.delete(slot);
+  flagStatus(room,pending,'cancelled');
+  const player=[...room.sockets].find(peer=>peer.slot===slot);
+  if(player) send(player,{type:'flag-stop',id:pending.id});
+}
+
 async function captureFlag(socket,id,now){
   const {room,slot}=socket;
-  const site=sites.find(mark=>mark.id===id);
   const actual=room.histories[slot].at(-1);
-  if(!site||!actual||now-actual.at>260||Math.hypot(actual.x-site.view[0],actual.z-site.view[1])>25) return;
-  const other=room.histories[1-slot].at(-1);
-  if(other&&now-other.at<400&&Math.hypot(actual.x-other.x,actual.z-other.z)<5) return;
   const pending=room.flagAttempts.get(slot);
-  if(!pending||pending.id!==id||now-pending.started<5700||now-pending.started>30000||Math.hypot(pending.x-actual.x,pending.z-actual.z)>9) return;
+  if(!pending||pending.id!==id||pending.contested||pending.progress<pending.duration||!actual||now-actual.at>650) return;
   room.flagAttempts.delete(slot);
   let flag;
   const payments=[];
   const record=await updateRoom(room.record.code,row=>{
     if(!playing(row,socket,now)) return false;
     const prior=row.flags[id];
-    if(prior?.owner===slot||prior&&now-prior.at<6000) return false;
+    if(prior?.owner!==pending.owner||prior?.owner===slot) return false;
     payments.push(...territoryPayments(row,now));
     flag={id,owner:slot,revision:(prior?.revision??0)+1,at:now};
     row.flags[id]=flag;
     recordDecision(row.match.telemetry,slot,prior?'drapeau repris':'drapeau pris',elapsed(row,now));
     return true;
   });
-  if(record){sendPayments(room,record,payments);publish(room,'flag',flag);}
+  if(record){sendPayments(room,record,payments);publish(room,'flag',flag);flagStatus(room,pending,'captured');}
+}
+
+function advanceFlag(socket,position,now){
+  const {room,slot}=socket,pending=room.flagAttempts.get(slot);
+  if(!pending) return;
+  if(gap(position,pending)>flagReach+1||Math.abs(position.y-pending.y)>2.4||pending.owner!==room.record.flags[pending.id]?.owner){
+    cancelFlag(room,slot);return;
+  }
+  const other=room.histories[1-slot].at(-1);
+  const contested=!!other&&now-other.at<500&&gap(pending,other)<5&&Math.abs(other.y-pending.y)<2.4;
+  if(!contested) pending.progress+=Math.max(0,now-pending.last);
+  pending.last=now;pending.contested=contested;
+  if(!pending.alerted&&pending.progress>=territoryTuning.alertSeconds*1000&&pending.owner!==undefined) pending.alerted=true;
+  if(now-pending.lastReport>=250){
+    pending.lastReport=now;
+    send(socket,{type:'flag-progress',id:pending.id,progress:Math.min(1,pending.progress/pending.duration),contested});
+    flagStatus(room,pending);
+  }
+  if(pending.progress>=pending.duration&&!contested) captureFlag(socket,pending.id,now).catch(error=>log('duel-flag-error',{cause:error.code??error.name}));
 }
 
 async function updateWorld(socket,now,change){
@@ -475,6 +603,7 @@ async function worldAction(socket,msg,position,now){
     socket.lastDoubleReport=now;
     const items=msg.items.filter(entry=>Array.isArray(entry)&&entry.length===6&&entry.every(Number.isFinite)&&
       Number.isInteger(entry[0])&&spot(entry.slice(1,4))&&gap(position,point(entry.slice(1,4)))<600);
+    room.decoys[slot]=items.map(([id,x,y,z])=>({id,x,y,z,activeUntil:now+1050}));
     publish(room,'doubles',{items},slot);
     return;
   }
@@ -583,6 +712,7 @@ async function impact(socket,msg,position,now){
     if(!owned.has(kind)||now-last<350||gap(position,enemy)>(byId[kind].radius??byId[kind].range)) return;
     const active=socket.transient?.[kind];
     if(!active||active<now) return;
+    if(kind==='reciprocal') return;
   }else if(['slow','net','antiAir','dome','banish'].includes(kind)){
     const entry=room.networks.get(slot+'-'+msg.id), item=byId[kind];
     const stamp='effect-'+msg.id;
@@ -637,20 +767,25 @@ async function message(socket,msg){
     return;
   }
   if(msg.type==='pose'){
+    if(room.travels.get(slot)?.status==='flying') return;
     const pose=validPose(socket,msg.pose,now);
     if(pose){
       socket.rejectedSince=null;
       publish(room,'pose',pose,slot);
+      updateTracking(socket,pose,now);
+      advanceFlag(socket,pose,now);
     }else if(now-socket.lastPose>=32){connections.rejectedPoses++;correctRejectedPose(socket,now);}
     return;
   }
   if(msg.type==='buy'||msg.type==='exchange') return manageWallet(socket,msg,now);
+  if(room.travels.get(slot)?.status==='flying') return;
   const position=room.histories[slot].at(-1);
   if(!position||now-position.at>650){
     if(msg.type==='loot') send(socket,{type:'loot-denied',id:msg.id,reason:'sync'});
     return;
   }
   if(msg.type==='capture') return attemptCapture(socket,msg.seen,now);
+  if(msg.type==='travel-start') return requestTravel(socket,msg,position,now);
   if(msg.type==='loot') return lootClaim(socket,msg,position,now);
   if(msg.type==='use'&&typeof msg.id==='string'&&Object.hasOwn(byId,msg.id)&&socket.owned.has(msg.id)){
     const row=await updateRoom(room.record.code,entry=>playing(entry,socket,now)&&
@@ -666,11 +801,21 @@ async function message(socket,msg){
   if(msg.type==='smoke'&&socket.owned.has('smoke')&&spot(msg.at)){
     const [x,y,z]=msg.at, last=socket.lastCast.get('smoke')??-Infinity;
     if(now-last<(byId.smoke.cooldown-.5)*1000||Math.hypot(x-position.x,z-position.z)>325||Math.max(Math.abs(x),Math.abs(z))>worldLimit) return;
-    socket.lastCast.set('smoke',now);publish(room,'smoke',{x,y,z},slot);return;
+    socket.lastCast.set('smoke',now);
+    room.smokes=room.smokes.filter(cloud=>cloud.end>now);
+    room.smokes.push({x,y,z,end:now+byId.smoke.duration*1000});
+    publish(room,'smoke',{x,y,z},slot);return;
   }
-  if(msg.type==='flag-start'&&sites.some(site=>site.id===msg.id&&Math.hypot(site.view[0]-position.x,site.view[1]-position.z)<25)){
-    room.flagAttempts.set(slot,{id:msg.id,started:now,x:position.x,z:position.z});
+  if(msg.type==='flag-start'&&typeof msg.id==='string'){
+    const site=Object.hasOwn(sitesById,msg.id)?sitesById[msg.id]:null,owner=room.record.flags[msg.id]?.owner;
+    const at=site&&flagAnchor(site);
+    if(!at||owner===slot||room.flagAttempts.has(slot)||gap(at,position)>flagReach+.6||Math.abs(at.y-position.y)>2.1||
+      !captureWorld.clear({...position,y:position.y+1.5},{...at,y:at.y+1.4})){
+      send(socket,{type:'flag-stop',id:msg.id});return;
+    }
+    room.flagAttempts.set(slot,{id:msg.id,owner,...at,last:now,lastReport:0,progress:0,duration:flagDuration(owner===undefined)*1000});
   }
+  if(msg.type==='flag-stop') cancelFlag(room,slot);
   if(msg.type==='flag'&&typeof msg.id==='string') return captureFlag(socket,msg.id,now);
   if(msg.type==='warp'&&Object.hasOwn(warpRange,msg.reason)){
     const [range,cooldown]=warpRange[msg.reason], last=socket.lastWarp.get(msg.reason)??-Infinity;
@@ -720,7 +865,7 @@ const server=http.createServer(async (request,response)=>{
   }
   if(request.method!=='GET'){response.writeHead(405).end();return;}
   if(request.url==='/health'){
-    response.writeHead(draining?503:200).end(JSON.stringify({ok:!draining,process:process.pid,boot,
+    response.writeHead(draining?503:200).end(JSON.stringify({ok:!draining,process:process.pid,boot,protocol:lobbyVersion,
       transport:'persistent-websocket',database:rooms.status(),connections}));
     return;
   }
@@ -739,6 +884,23 @@ const server=http.createServer(async (request,response)=>{
     response.writeHead(503).end(JSON.stringify({error:'service'}));
   }
 });
+const matchClock=setInterval(()=>{
+  const now=Date.now();
+  for(const room of live.values()){
+    if(!room.sockets.size&&!room.travels.size||!room.record.starts||room.record.starts>now||room.record.winner!==null) continue;
+    for(const [slot,travel] of room.travels) advanceTravel(room,slot,travel,now);
+    for(const [slot,pending] of room.flagAttempts){
+      if(now-(room.histories[slot].at(-1)?.at??0)>1300||now-pending.last>1300) cancelFlag(room,slot);
+    }
+    const tick=Math.floor((now-room.record.starts)/territoryTuning.tickMs);
+    if(tick<1||tick<=room.holdingsTick) continue;
+    room.holdingsTick=tick;
+    let payments=[];
+    const record=updateRoom(room.record.code,row=>{payments=territoryPayments(row,now);return true;});
+    if(record) sendPayments(room,record,payments);
+  }
+},220);
+matchClock.unref();
 const ws=new WebSocketServer({noServer:true,maxPayload:1600,perMessageDeflate:false});
 server.on('upgrade',(request,socket,head)=>{
   try{
@@ -814,6 +976,7 @@ ws.on('connection',socket=>{
       duration:Math.round(now-openedAt),lastMessageAge:Math.round(now-lastMessageAt),rtt:Math.round(socket.rtt??0),jitter:Math.round(socket.jitter??0)});
     const room=socket.room;
     if(!room||!room.sockets.delete(socket)) return;
+    cancelFlag(room,socket.slot);
     if(!draining) depart(socket).catch(error=>log('duel-depart-error',{cause:error.code??error.name}));
     if(!room.sockets.size){
       const timeout=setTimeout(()=>{if(!room.sockets.size&&live.get(room.record.code)===room) live.delete(room.record.code);},35_000);
@@ -824,6 +987,7 @@ ws.on('connection',socket=>{
 
 export async function shutdown(){
   draining=true;
+  clearInterval(matchClock);
   server.close();
   await rooms.close();
   for(const client of ws.clients) client.close(1012,'restart');

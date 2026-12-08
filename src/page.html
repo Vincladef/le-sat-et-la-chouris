@@ -72,6 +72,10 @@
   </div>
   <p id="status" role="status" hidden></p>
   <section id="game-hud" hidden aria-label="Informations de l’expédition">
+    <div id="field-compass" aria-label="Boussole de traque"><canvas width="640" height="76"></canvas><output hidden></output></div>
+    <button id="capture-prompt" type="button" hidden><strong>Attraper la chouris</strong><kbd>Clic gauche</kbd></button>
+    <output id="holdings-ledger"></output>
+    <button id="territory-alert" type="button" hidden><strong>Ton territoire est attaqué</strong><span></span><progress max="1"></progress></button>
     <div id="gold-ledger"><span id="gold-icon" aria-hidden="true"></span><strong id="gold-value">0</strong><span>or</span><span id="gold-gain" aria-hidden="true"></span></div>
     <div id="cycle-clock" data-role="chouris"><span id="cycle-role">Chouris</span><strong id="cycle-time">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small></div>
     <div id="mini-wrap">
@@ -142,6 +146,7 @@
         <select id="atlas-places"></select>
         <h3 id="atlas-place-name"></h3>
         <p id="atlas-place-note"></p>
+        <button id="atlas-route" type="button">Suivre ce lieu à la boussole</button>
         <button id="atlas-visit" type="button">Visiter ce lieu <span aria-hidden="true">↗</span></button>
         <section id="map-target" class="map-tool" hidden><p id="map-target-note" role="status"></p><button id="map-target-confirm" type="button" disabled>Confirmer le point</button><button id="map-target-cancel" type="button">Annuler</button></section>
         <section id="map-sound" class="map-tool" hidden>
@@ -199,7 +204,7 @@
         <div><dt>Ramper / se relever</dt><dd><kbd>X</kbd></dd></div>
         <div><dt>Glisser / plonger</dt><dd><kbd>C</kbd></dd></div>
         <div><dt>Utiliser / interagir / prendre un drapeau</dt><dd><kbd>Clic gauche</kbd></dd></div>
-        <div><dt>Tenter une capture (Sat)</dt><dd><kbd>Clic droit</kbd></dd></div>
+        <div><dt>Attraper la chouris quand le réticule s’ouvre</dt><dd><kbd>Clic gauche</kbd></dd></div>
         <div><dt>Sélectionner un équipement</dt><dd><kbd>1–6</kbd> ou molette</dd></div>
         <div><dt>Inventaire · Carte</dt><dd><kbd>E</kbd> <kbd>M</kbd></dd></div>
         <div><dt>Zoom de la mini-carte</dt><dd><kbd>+</kbd> <kbd>−</kbd></dd></div>

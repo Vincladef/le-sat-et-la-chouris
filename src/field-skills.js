@@ -4,8 +4,8 @@ import { expansionSkills } from './expansion-skills.js';
 import { clamp } from './geometry.js';
 import { gap, scoutFigure } from './rival.js';
 import { wetAt, worldEdge } from './regions.js';
+import { radarArea } from './tracking.js';
 
-const sectors=['nord','nord-est','est','sud-est','sud','sud-ouest','ouest','nord-ouest'];
 const detectable=actor=>actor&&!actor.hidden&&!actor.crawling;
 const roleColor=role=>role==='sat'?'#ff525b':'#60c7ff';
 
@@ -32,13 +32,13 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
     const enemy=rival.position();
     const contacts=[enemy,...rival.illusions()].filter(at=>detectable(at)&&gap(player,at)<=item.range);
     contacts.sort((a,b)=>gap(player,a)-gap(player,b));
-    const contact=contacts[0];
-    if(!contact){feedback('Aucune présence détectée','radar');return;}
-    const actual=Math.atan2(contact.x-player.x,player.z-contact.z);
-    const sector=(Math.round(actual/(Math.PI/4))+8)%8;
-    ping(player,'radar-sector',item.duration,{radius:item.range,bearing:sector*Math.PI/4,width:Math.PI/4,
-      label:'Secteur '+sectors[sector]});
-    feedback('Secteur '+sectors[sector]+' sur les cartes','radar');
+    if(!contacts.length){feedback('Aucune présence détectée','radar');return;}
+    const zones=new Map(contacts.map(contact=>{
+      const zone=radarArea(player,contact);
+      return [zone.x+','+zone.z,zone];
+    }));
+    for(const zone of zones.values()) ping(zone,'radar-area',item.duration,{...zone,label:'Zone radar · ≈ '+zone.distance+' m'});
+    feedback(zones.size===1?'Zone radar · ≈ '+zones.values().next().value.distance+' m':zones.size+' zones repérées','radar');
   }
 
   function outpost(at,item){
@@ -140,21 +140,6 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
     }
   }
 
-  function capture(){
-    const current=session(), player=movement.location(), enemy=rival.position();
-    current.cancelEffect('spectre');
-    if(!enemy){feedback('Aucun adversaire dans cette expédition','net');return;}
-    if(current.state.role!=='sat'){feedback('Seul le sat peut capturer le rival','net');return;}
-    const feet=enemy.y+(enemy.air??0);
-    if(enemy.hidden||gap(player,enemy)>2.7||Math.abs(player.y-feet)>1.8||!movement.clearTo(enemy.x,feet+1.12,enemy.z)){
-      feedback('Le rival est hors de portée','net');return;
-    }
-    const forward=(-Math.sin(player.yaw)*(enemy.x-player.x)-Math.cos(player.yaw)*(enemy.z-player.z))/Math.max(.1,gap(player,enemy));
-    if(forward<.29){feedback('Vise le rival avant de capturer','net');return;}
-    if(rival.isOnline()) rival.capture();
-    else current.soloPoint(true);
-  }
-
   function receiveEffect(id,data){
     const player=movement.location(), time=now();
     switch(id){
@@ -169,15 +154,6 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
       case 'smoke':smokeUntil=time+Math.max(0,Math.min(byId.smoke.duration,Number(data.duration)||0));break;
       case 'net':rootedUntil=time+byId.net.root;slowedUntil=rootedUntil+byId.net.slow;break;
       case 'jam':forcedJamUntil=time+.85;return true;
-      case 'reciprocal':
-        if(Number.isFinite(data.x+data.z)){
-          const radius=byId.reciprocal.radius;
-          const zone={x:Math.round(data.x/radius)*radius,z:Math.round(data.z/radius)*radius};
-          let active=intelligence.find(entry=>entry.label==='Révélation réciproque');
-          if(!active) active=ping(zone,'reciprocal-zone',.8,{radius,label:'Révélation réciproque'});
-          Object.assign(active,{...zone,end:time+.8});
-        }
-        return true;
       case 'slow':slowedUntil=time+.7;break;
       case 'antiAir':noFlightUntil=time+.45;break;
       case 'dome':
@@ -215,15 +191,15 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
     const from=movement.view();
     const limits=fixedDevice?byId.tower.radius:droneThermal?byId.thermal.range:item?.range??0;
     const enemy=rival.position();
-    const candidates=[enemy,...(!thermal?rival.illusions():[])].filter(Boolean);
+    const candidates=[enemy,...rival.illusions()].filter(Boolean);
     let subject=null, screen=null;
     if(limits&&!jammed()){
       for(const actor of candidates){
         const at={x:actor.x,y:actor.y+(actor.air??0)+1.08,z:actor.z};
-        if(!detectable(actor)||Math.hypot(at.x-from.x,at.y-from.y,at.z-from.z)>limits) continue;
+        if(!detectable(actor)||actor.disguised&&!thermal||Math.hypot(at.x-from.x,at.y-from.y,at.z-from.z)>limits) continue;
         const projected=movement.project(at);
         const nearSmoke=world.smokeBetween(from,at);
-        if(!projected||(nearSmoke&&(!thermal||gap(from,at)>80))||!movement.sight(at,thermal)) continue;
+        if(!projected||nearSmoke||!movement.sight(at,thermal)) continue;
         subject=actor;screen=projected;break;
       }
     }
@@ -232,10 +208,10 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
       target.style.left=screen.x+'%';target.style.top=screen.y+'%';
       target.style.setProperty('--opponent-ink',roleColor(session().state.role==='sat'?'chouris':'sat'));
     }
-    if(itemId!=='thermal'||subject!==enemy||!screen||Math.hypot(screen.x-50,screen.y-50)>5.5){
+    if(!thermal||!subject||!screen||Math.hypot(screen.x-50,screen.y-50)>(droneThermal?25:5.5)){
       focusActor=null;return;
     }
-    const key=subject===enemy?'enemy':subject;
+    const key=subject===enemy?'enemy':subject.id;
     if(focusKey!==key||!focusActor){focusActor=subject;focusKey=key;focusAt=seconds;}
     if(seconds-focusAt>=byId.thermal.focusTime&&seconds>=markedUntil){
       markedUntil=seconds+byId.thermal.duration;
@@ -303,10 +279,14 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
         smokeUntil>time?'saturate(.58) contrast(.77) blur(1.3px)':light>.02?'brightness('+(1-light*.33).toFixed(3)+') saturate(.88)':'';
       if(canvas.style.filter!==filter) canvas.style.filter=filter;
     }
-    if(exactUntil>time&&detectable(enemy)&&!jammed()){
-      let mark=intelligence.find(entry=>entry.kind==='radar-exact');
+    let mark=intelligence.find(entry=>entry.kind==='radar-exact');
+    if(exactUntil>time&&detectable(enemy)&&!jammed()&&!world.smokeBetween(movement.view(),enemy)){
       if(!mark) mark=ping(enemy,'radar-exact',exactUntil-time,{label:'Radar omniscient'});
       mark.x=enemy.x;mark.z=enemy.z;
+      mark.distance=Math.round(Math.hypot(player.x-enemy.x,player.z-enemy.z));
+      mark.start=time;
+    }else if(mark){
+      mark.kind='last-fix';mark.radius=28;mark.end=Math.min(mark.end,time+4);mark.distance=undefined;
     }
   }
 
@@ -318,7 +298,10 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
 
   return {
     receiveEffect,smokeExposure:()=>smokeUntil>now()?.45:0,opticsBlocked:()=>opticsUntil>now(),sprintBlocked:()=>sprintUntil>now(),airBlocked:()=>noFlightUntil>now(),
-    prepare,returnOrSwitch,stopView,step,inversion,capture,scheduleNoise,sabotage,jammed,expansion,
+    prepare,returnOrSwitch,stopView,step,inversion,scheduleNoise,sabotage,jammed,expansion,
+    receiveIntel(kind,marks){
+      for(const mark of marks) ping(mark,kind,3.8,{radius:mark.radius,distance:mark.distance,label:'Renseignement réciproque'});
+    },
     viewTower(device){
       if(!device||device.disabled||jammed()) return false;
       viewFrom({...device,y:device.y+byId.tower.height,pitch:-.49},device.expire-now(),0,true);

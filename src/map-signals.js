@@ -1,6 +1,37 @@
 import { clamp } from './geometry.js';
+import { connections, sitesById, territoryRegions } from './territory-rules.js';
+
+function drawTerritory(ctx,signals,project,time,labels){
+  const flags=new Map(signals.filter(mark=>mark.kind==='territory-flag').map(mark=>[mark.id,mark]));
+  if(!flags.size) return;
+  for(const {id,shape} of territoryRegions){
+    const flag=flags.get(id);
+    if(!flag||!shape.length) continue;
+    ctx.save();ctx.beginPath();
+    shape.forEach((point,i)=>{const [x,y]=project(...point);if(i) ctx.lineTo(x,y);else ctx.moveTo(x,y);});
+    ctx.closePath();
+    const active=flag.owner!=='neutral', fade=clamp((time-flag.changed)/1.8,0,1);
+    ctx.fillStyle=flag.strategic?'#ebbf60':active?flag.color:'#b9b8a0';
+    ctx.globalAlpha=flag.strategic?.22:active?.06+fade*.16:.035;
+    ctx.fill();
+    ctx.strokeStyle=ctx.fillStyle;ctx.globalAlpha=flag.strategic?.8:active?.28+fade*.26:.27;
+    ctx.lineWidth=flag.strategic?2:1;
+    if(!flag.strategic) ctx.setLineDash([3,5]);
+    ctx.stroke();ctx.restore();
+  }
+  for(const [a,b] of connections){
+    const left=flags.get(a),right=flags.get(b);
+    if(!left||!right) continue;
+    const same=left.owner===right.owner&&left.owner!=='neutral';
+    if(!same&&!labels) continue;
+    const [x,y]=project(sitesById[a].x,sitesById[a].z),[xx,yy]=project(sitesById[b].x,sitesById[b].z);
+    ctx.save();ctx.globalAlpha=same?.87:.24;ctx.strokeStyle=same?left.color:'#ded4b6';ctx.lineWidth=same?2.8:1.6;
+    ctx.setLineDash(same?[]:[3,5]);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.stroke();ctx.restore();
+  }
+}
 
 export function drawSignals(ctx,signals,project,step,time,size,{labels=false}={}){
+  drawTerritory(ctx,signals,project,time,labels);
   if(labels) for(const mark of signals){
     if(!mark.destination||mark.kind==='portal-node'&&mark.id!=='portal-0') continue;
     const [x,y]=project(mark.x,mark.z),[a,b]=project(mark.destination.x,mark.destination.z);
@@ -19,7 +50,7 @@ export function drawSignals(ctx,signals,project,step,time,size,{labels=false}={}
     const duration=Math.max(.1,(mark.end??time+1)-(mark.start??time));
     const phase=clamp((time-(mark.start??time))/duration,0,1);
     if(mark.kind==='territory-flag'){
-      if(x>=0&&x<=size&&y>=0&&y<=size){
+      if(!labels&&x>=0&&x<=size&&y>=0&&y<=size){
         ctx.translate(x,y);ctx.scale(unit,unit);ctx.strokeStyle='#253333';ctx.lineWidth=2;
         if(mark.strategic){
           ctx.beginPath();ctx.arc(0,0,11,0,Math.PI*2);ctx.stroke();

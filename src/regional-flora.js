@@ -16,8 +16,8 @@ const pigments={
 const tintSets=Object.fromEntries(Object.entries(pigments).map(([k,arr])=>[k,arr.map(color)]));
 const scatterSeed=(x,z)=>Math.imul(x+711,982451653)^Math.imul(z+821,15485863);
 
-export function regionalFlora() {
-  const materials={
+export function regionalFlora(collisionOnly=false) {
+  const materials=collisionOnly?{}:{
     bark:inkMaterial({kind:1,wind:.017}),
     leaf:inkMaterial({kind:2,wind:.034}),
     distant:inkMaterial({kind:4,wind:.024}),
@@ -27,14 +27,12 @@ export function regionalFlora() {
     treeLine:inkMaterial({outline:.042,wind:.034}),
     rockLine:inkMaterial({outline:.054}),
   };
-  const full=[0,1,2,3].map(i=>makeFir(51+i*39,i));
-  full.push(makeBirch(61,0),makeBirch(99,1));
-  const moderate=[0,1,2,3].map(i=>mergeGeometries(makeFir(51+i*39,i,false)));
-  const far=[forestSilhouette(false),forestSilhouette(true)];
-  const aspen=aspenSketch();
-  moderate.push(aspen,aspen);
+  const full=collisionOnly?[]:[...Array.from({length:4},(_,i)=>makeFir(51+i*39,i)),makeBirch(61,0),makeBirch(99,1)];
+  const moderate=collisionOnly?[]:[0,1,2,3].map(i=>mergeGeometries(makeFir(51+i*39,i,false)));
+  const far=collisionOnly?[]:[forestSilhouette(false),forestSilhouette(true)];
+  if(!collisionOnly){const aspen=aspenSketch();moderate.push(aspen,aspen);}
   const rocks=[stone(217,0),stone(415,1),stone(57,0),stone(78,1)];
-  const plants=[tuft(12,0),tuft(56,1),tuft(59,2),reeds(),tuft(442,1)];
+  const plants=collisionOnly?[]:[tuft(12,0),tuft(56,1),tuft(59,2),reeds(),tuft(442,1)];
 
   function generate(group, gx,gz,lod,height,dispose) {
     const rand=random(scatterSeed(gx,gz));
@@ -42,6 +40,7 @@ export function regionalFlora() {
     const solids=[];
     const ox=gx*sectorSize, oz=gz*sectorSize;
     const queue=(set,index,p)=>{
+      if(collisionOnly) return;
       if(!set.has(index)) set.set(index,[]);
       set.get(index).push(p);
     };
@@ -112,6 +111,7 @@ export function regionalFlora() {
       }
     }
 
+    if(collisionOnly) return solids;
     if(lod===0) for(let i=0;i<670;i++){
       const x=ox+rand()*sectorSize,z=oz+rand()*sectorSize;
       const pick=rand(), amount=rand(), angle=rand()*tau;

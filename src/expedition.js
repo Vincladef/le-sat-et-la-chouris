@@ -1,7 +1,6 @@
-import { strategicBonuses } from './territory-rules.js';
 import { byId } from './catalog.js';
 
-import { acquire, chooseReward, exchangeFragments, gather, newWallet, quote, settleTerritory } from './economy.js';
+import { acquire, chooseReward, exchangeFragments, gather, newWallet, quote, settleHoldings } from './economy.js';
 import { defaultMode, modes, roundMs } from './duel-rules.js';
 
 const period=roundMs/1000;
@@ -69,11 +68,10 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
     return value;
   }
 
-  function territory(cycle,count,controls){
-    const bonus=strategicBonuses(seed,wallet.cycle,cycle,controls);
-    const value=settleTerritory(wallet,cycle,count,bonus);
-    syncEconomy(wallet);
-    if(value) event('territory',{value,count,bonus});
+  function holdings(count,links,owns){
+    const receipts=settleHoldings(wallet,state.seconds*1000,count,links,owns,seed);
+    if(receipts.length) syncEconomy(wallet);
+    for(const receipt of receipts) event('territory',receipt);
   }
 
   function score(at,wonLast=false){
@@ -125,7 +123,7 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
     event('inversion',{role:state.role});
   }
 
-  return {state,owned,has:owned,price,offer,availability,purchase,syncEconomy,event,territory,exchange,score,recharge,collect:credit,credit,reward,equip,equipFirst,status,use,tick,cooling,activeEffect,
+  return {state,owned,has:owned,price,offer,availability,purchase,syncEconomy,event,holdings,exchange,score,recharge,collect:credit,credit,reward,equip,equipFirst,status,use,tick,cooling,activeEffect,
     resolve:id=>byId[id],
     cancelEffect(id){state.effects.delete(id);},
     soloPoint(won){

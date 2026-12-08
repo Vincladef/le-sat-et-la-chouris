@@ -1,13 +1,13 @@
 import * as T from 'three';
 import { clamp } from './geometry.js';
 import { sites } from './regions.js';
-import { flagCaptureTime, flagReach, strategicFlag } from './territory-rules.js';
+import { connectionCount, flagAnchor, flagDuration, flagReach, strategicFlag } from './territory-rules.js';
 
 export const flagColors={neutral:'#f4d28e',player:'#60c7ff',rival:'#ff676b'};
 
 const segments=10, rows=4;
 
-export function territoryFlags(scene,movement,onCapture,validateCapture){
+export function territoryFlags(scene,movement,onCapture,{online,cancelOnline}){
   const flags=new Map();
   let objective=null;
   const postMaterial=new T.MeshBasicMaterial({color:'#3a3025'});
@@ -19,18 +19,6 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
   const marker=new T.RingGeometry(1.43,1.52,40);
   let current=null;
 
-  function positionFor(site){
-    const [x,z,yaw]=site.view;
-    for(const d of [6,9,12,16,3,0]){
-      for(const side of [3.3,-3.3,1.3,-1.3,0]){
-        const at=movement.destination({x:x-Math.sin(yaw)*d+Math.cos(yaw)*side,z:z-Math.cos(yaw)*d-Math.sin(yaw)*side});
-        if(at) return {...at,yaw:yaw+.28};
-      }
-    }
-    const at=movement.destination(site);
-    return at?{...at,yaw}:null;
-  }
-
   function mesh(geometry,material,x,y,z){
     const node=new T.Mesh(geometry,material);
     node.position.set(x,y,z);
@@ -38,8 +26,7 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
   }
 
   for(const site of sites){
-    const at=positionFor(site);
-    if(!at) continue;
+    const at=flagAnchor(site);
     const root=new T.Group();
     root.position.set(at.x,at.y,at.z);
     root.rotation.y=at.yaw;
@@ -86,17 +73,16 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
 
   function step(time,player,canCapture,rival){
     if(current){
-      if(!canCapture||!closeTo(current.flag,player)) current=null;
-      else {
+      if(!canCapture||!closeTo(current.flag,player)){current=null;if(online()) cancelOnline();}
+      else if(!online()){
         const contested=!!rival&&closeTo(current.flag,rival);
         if(contested) current.start+=Math.max(0,time-(current.last??time));
         current.last=time;
         current.contested=contested;
-        current.progress=clamp((time-current.start)/flagCaptureTime,0,1);
+        current.progress=clamp((time-current.start)/flagDuration(current.flag.owner==='neutral'),0,1);
         if(current.progress>=1){
           const flag=current.flag;
-          if(validateCapture?.(flag)) current=null;
-          else finish(flag,'player',time,flag.revision+1);
+          finish(flag,'player',time,flag.revision+1);
         }
       }
     }
@@ -108,7 +94,7 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
       const lower=capturing?progress<.46?progress/.46:(1-progress)/.54:0;
       const tint=capturing&&progress>=.46?flagColors.player:flagColors[flag.owner];
       flag.cloth.position.y=3.54-lower*2.35;
-      flag.cloth.material.color.set(tint);
+      flag.cloth.material.color.set(flag.id===objective?.id&&!capturing?'#eec467':tint);
       const vertices=flag.cloth.geometry.attributes.position;
       for(let j=0;j<=rows;j++) for(let i=0;i<=segments;i++){
         const s=i/segments, k=j*(segments+1)+i;
@@ -128,8 +114,12 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
     strategic:()=>objective,
     updateObjective(seed,cycle){objective=strategicFlag(seed,cycle);},
     controls:id=>flags.get(id)?.owner==='player',
-    cancel(){current=null;},
+    cancel(){if(current&&online()) cancelOnline();current=null;},
+    onlineProgress(id,value,contested){if(current?.flag.id===id) Object.assign(current,{progress:value,contested});},
+    onlineStop(id){if(current?.flag.id===id) current=null;},
     ownedCount:()=>[...flags.values()].filter(flag=>flag.owner==='player').length,
+    links:()=>connectionCount(id=>flags.get(id)?.owner==='player'),
+    owner:id=>flags.get(id)?.owner??'neutral',
     progress:()=>current&&{name:current.flag.name,value:current.progress,contested:current.contested},
     sync(id,owner,time,revision){
       const flag=flags.get(id);
@@ -140,7 +130,7 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
       const flag=flags.get(id);
       return !!flag&&Number.isSafeInteger(revision)&&finish(flag,'rival',time,revision);
     },
-    signals:()=>[...flags.values()].map(({id,x,z,name,owner})=>({kind:'territory-flag',x,z,label:name,owner,strategic:id===objective?.id,color:flagColors[owner]})),
+    signals:()=>[...flags.values()].map(({id,x,z,name,owner,changed})=>({id,kind:'territory-flag',x,z,label:name,owner,changed,strategic:id===objective?.id,color:flagColors[owner]})),
     reset(){current=objective=null;for(const flag of flags.values()) Object.assign(flag,{owner:'neutral',revision:0,changed:-Infinity});},
   };
 }

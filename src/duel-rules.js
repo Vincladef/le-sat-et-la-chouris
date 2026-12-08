@@ -1,5 +1,5 @@
 export const roundMs=180_000;
-export const duelVersion=6;
+export const duelVersion=7;
 export const modes={normal:{label:'Duel normal',captures:3},sudden:{label:'Mort subite',captures:1}};
 export const respawnProtectionMs=12_000;
 export const defaultMode='normal';
@@ -40,13 +40,18 @@ export function poseAt(history,time){
   return interpolatePose(history[next-1],history[next],time);
 }
 
-export function captureCheck(attacker,target,groundHeight){
-  if(!attacker||!target||target.hidden) return false;
+export const captureTuning={reach:4,vertical:1.75,forward:.17,latencyMargin:2.4};
+
+export function captureCheck(attacker,target,groundHeight,clear){
+  if(!attacker||!target||target.hidden||target.disguised) return false;
   const dx=target.x-attacker.x,dz=target.z-attacker.z;
   const d=Math.hypot(dx,dz);
-  if(d>2.7||Math.abs(attacker.y-target.y)>1.65) return false;
-  if(d>.15&&(-Math.sin(attacker.yaw)*dx-Math.cos(attacker.yaw)*dz)/d<.29) return false;
+  if(d>captureTuning.reach||Math.abs(attacker.y-target.y)>captureTuning.vertical) return false;
   const a=attacker.y+(attacker.crawling?.56:1.55),b=target.y+(target.crawling?.44:1.16);
+  const pitch=attacker.pitch??0, separation=Math.hypot(d,b-a);
+  const forward=(Math.cos(pitch)*(-Math.sin(attacker.yaw)*dx-Math.cos(attacker.yaw)*dz)+Math.sin(pitch)*(b-a))/Math.max(.15,separation);
+  if(d>.15&&forward<captureTuning.forward) return false;
+  if(clear&&!clear({x:attacker.x,y:a,z:attacker.z},{x:target.x,y:b,z:target.z})) return false;
   for(let t=.12;t<.97;t+=.10){
     if(groundHeight(attacker.x+dx*t,attacker.z+dz*t)>a+(b-a)*t-.08) return false;
   }

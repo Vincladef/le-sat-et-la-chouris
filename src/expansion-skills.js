@@ -215,7 +215,7 @@ export function expansionSkills(scene,movement,world,rival,session,feedback,{dou
   function signals(player,time){
     const enemy=rival.position();
     const marks=[];
-    if(reciprocalUntil>time&&enemy){
+    if(!rival.isOnline()&&reciprocalUntil>time&&enemy){
       const radius=byId.reciprocal.radius;
       for(const [actor,color] of [[enemy,'#ff525b'],[player,'#60c7ff']]){
         marks.push({x:Math.round(actor.x/radius)*radius,z:Math.round(actor.z/radius)*radius,radius,

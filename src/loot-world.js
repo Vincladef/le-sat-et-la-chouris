@@ -415,7 +415,8 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
     const enemy=actors.position();
     if(actors.jammed()&&prop.type==='watch') return;
     const real=enemy&&!enemy.hidden&&(prop.type!=='watch'||!enemy.crawling)&&distance(prop,enemy)<=prop.radius?enemy:null;
-    const target=[real,...actors.decoys().filter(at=>distance(prop,at)<=prop.radius)].find(Boolean);
+    const contacts=[real,...actors.decoys().filter(at=>distance(prop,at)<=prop.radius)].filter(Boolean);
+    const target=contacts.sort((a,b)=>distance(prop,a)-distance(prop,b))[0];
     const within=enemy&&distance(prop,enemy)<prop.radius;
     if(prop.type==='tower') return;
     if(prop.type==='antiAir'||prop.type==='dome'){
@@ -438,8 +439,13 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
       if(target&&now-prop.last>=watch.sweep){
         prop.last=now;
         const radius=watch.contactRadius;
-        pulses.push({kind:'network-fix',x:Math.round(target.x/radius)*radius,z:Math.round(target.z/radius)*radius,radius,
-          start:now,end:now+watch.sweep+.2,color:'#87e0cb',remote:true});
+        const cells=new Set();
+        for(const actor of contacts){
+          const x=Math.round(actor.x/radius)*radius,z=Math.round(actor.z/radius)*radius,key=x+','+z;
+          if(cells.has(key)) continue;
+          cells.add(key);
+          pulses.push({kind:'network-fix',x,z,radius,start:now,end:now+watch.sweep+.2,color:'#87e0cb',remote:true});
+        }
       }
     }else if(prop.type==='slow'){
       if(enemy&&distance(prop,enemy)<prop.radius&&now-prop.last>.26){
@@ -450,6 +456,7 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
       if(target===real) actors.hit('net',prop,now);
       else actors.manage?.(prop.id,'remove',0);
       emit(target.x,target.y,target.z,{range:500,kind:'net',duration:6,self:true});
+      pulses.push({kind:'net-trip',x:prop.x,z:prop.z,radius:14,start:now,end:now+8,label:'Filet déclenché',color:'#f9ba82'});
       feedback('Filet déclenché',prop.item);
     }
   }
@@ -633,8 +640,9 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
       const reach=highlighting?byId.tracks.radius:mark.kind==='tracks'?26:31;
       mark.trace.visible=distance(mark,movement.view())<reach;
       mark.trace.material.opacity=(highlighting?.90:.67)*(1-age/mark.lifetime)+.08;
-      mark.trace.material.color.set(highlighting?(mark.source==='rival-illusion'&&distance(mark,player)<=byId.tracks.identifyRange?'#ca94df':'#ffcd85'):(mark.source==='rival'||mark.source==='rival-illusion')?'#dca56d':'#bbab79');
-      mark.trace.scale.setScalar(1+Math.max(0,1-age*2.8)*.70);
+      mark.trace.material.color.set(highlighting?(mark.source==='rival-illusion'&&distance(mark,player)<=byId.tracks.identifyRange?
+        '#ca94df':age<12?'#fff1a7':age<38?'#ffc57d':'#b99b83'):(mark.source==='rival'||mark.source==='rival-illusion')?'#dca56d':'#bbab79');
+      mark.trace.scale.setScalar((highlighting?1.65:1)+Math.max(0,1-age*2.8)*.70);
     }
     for(let i=pulses.length-1;i>=0;i--){
       if(clock>=pulses[i].end) pulses.splice(i,1);

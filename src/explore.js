@@ -334,7 +334,7 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
     }else camera.position.copy(viewPoint);
     camera.rotation.set(observer?.pitch??player.pitch,observer?.yaw??player.yaw,
       reduced?0:observer?.roll??(glide?clamp((player.vx*Math.cos(player.yaw)-player.vz*Math.sin(player.yaw))*.012,-.2,.2):0),'YXZ');
-    const fov=(camera.aspect<.86?66:54)+(reduced?0:impulse?10:attributes.turbo?6:glide?clamp(speed-13,0,9):0);
+    const fov=(camera.aspect<.86?66:54)+(reduced?0:observer?.flight?8:impulse?10:attributes.turbo?6:glide?clamp(speed-13,0,9):0);
     if(dt&&Math.abs(camera.fov-fov)>.02){camera.fov=mix(camera.fov,fov,1-Math.exp(-dt*5));camera.updateProjectionMatrix();}
     const cardinals=['N','NE','E','SE','S','SO','O','NO'];
     const direction=(Math.round(-player.yaw/(Math.PI*.25))%8+8)%8;
@@ -485,6 +485,11 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
     },
     sight,
     observe(at,range=0){observer=at?{vx:0,vz:0,roll:0,...at,origin:at,mobile:range>0,range}:null;viewBlend=true;aim(0);},
+    followFlight(at){
+      if(!observer?.flight){observer={flight:true};viewBlend=true;}
+      Object.assign(observer,at);
+      aim(0);
+    },
     barrier(zone){barrier=zone;},
     landing(){const value=landing;landing=0;return value;},
     blinkTarget,destination,

@@ -1,4 +1,6 @@
 import { byId } from './catalog.js';
+import { connectionIncome, strategicFlag, strategicReward, territoryTuning } from './territory-rules.js';
+import { roundMs } from './duel-rules.js';
 
 export const coinValues={small:1,large:6,pouch:40};
 export const coinTier=value=>value===coinValues.pouch?'pouch':value===coinValues.large?'large':'small';
@@ -92,15 +94,42 @@ export function flagIncome(count){
   return territoryYield.slice(0,Math.max(0,count)).reduce((sum,value)=>sum+value,0);
 }
 
-export function settleTerritory(wallet,cycle,count,bonus=0){
-  if(cycle<=wallet.cycle) return 0;
-  const gold=flagIncome(count)*(cycle-wallet.cycle);
-  wallet.cycle=cycle;
-  wallet.gold+=gold+bonus;
-  wallet.stats.income.territory+=gold;
-  wallet.stats.income.strategic=(wallet.stats.income.strategic??0)+bonus;
-  wallet.revision++;
-  return gold+bonus;
+export const territorialIncome=(count,links)=>flagIncome(count)+connectionIncome(links);
+export const territorialDividend=(count,links,strategic)=>Math.ceil(territorialIncome(count,links)/2)+(strategic?strategicReward:0);
+
+export function settleHoldings(wallet,elapsedMs,count,links,owns,seed){
+  const now=Math.max(0,Math.floor(elapsedMs)), interval=territoryTuning.tickMs;
+  const state=wallet.holdings??={last:wallet.cycle*roundMs,tick:wallet.cycle*roundMs+interval,units:0};
+  if(now<=state.last) return [];
+  const revenue=territorialIncome(count,links), divisor=roundMs*2;
+  const receipts=[];
+  const pay=(value,bonus,kind)=>{
+    if(!value&&!bonus) return;
+    wallet.gold+=value+bonus;
+    wallet.stats.income.territory+=value;
+    wallet.stats.income.strategic=(wallet.stats.income.strategic??0)+bonus;
+    wallet.revision++;
+    receipts.push({kind,value:value+bonus,bonus,count,links});
+  };
+  for(let boundary=Math.min(state.tick,(wallet.cycle+1)*roundMs);boundary<=now;
+    boundary=Math.min(state.tick,(wallet.cycle+1)*roundMs)){
+    state.units+=revenue*(boundary-state.last);
+    state.last=boundary;
+    if(boundary===state.tick) state.tick+=interval;
+    const gold=Math.floor(state.units/divisor);
+    state.units-=gold*divisor;
+    pay(gold,0,'tick');
+    const cycle=Math.floor(state.last/roundMs);
+    if(cycle<=wallet.cycle) continue;
+    const bonus=owns(strategicFlag(seed,cycle-1).id)?strategicReward:0;
+    wallet.cycle=cycle;
+    // Alternate rounding for odd base values so a constant holding keeps its old yield.
+    const half=Math.floor(revenue/2)+(revenue%2&&cycle%2?1:0);
+    pay(half,bonus,'dividend');
+  }
+  state.units+=revenue*(now-state.last);
+  state.last=now;
+  return receipts;
 }
 
 export function walletView({gold,fragments,voucher,owned,revision,cycle}){

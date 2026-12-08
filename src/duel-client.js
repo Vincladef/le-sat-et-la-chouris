@@ -81,7 +81,7 @@ export function onlineDuel(scene){
     const player=game?.duelPose();
     if(!player?.started||room.winner!==null) return false;
     const bits=Number(player.crawling)+2*Number(player.hidden)+4*Number(player.disguised)+8*Number(player.grounded)+16*Number(player.flying);
-    const data={type:'pose',pose:[player.x,player.y,player.z,player.yaw,player.speed,bits]};
+    const data={type:'pose',pose:[player.x,player.y,player.z,player.yaw,player.speed,bits,player.pitch]};
     if(socket?.sample&&socket.readyState===WebSocket.OPEN) socket.sample(JSON.stringify(data));
     else if(!send(data)) return false;
     lastPose=lastPose===-Infinity||now-lastPose>poseIntervalMs*2?now:lastPose+poseIntervalMs;
@@ -255,6 +255,7 @@ export function onlineDuel(scene){
         if(!first&&message.recovered&&message.own) game?.repositionOnReconnect(message.own);
         for(const id of room.loot??[]) game?.removeDuelLoot(id);
         for(const flag of Object.values(room.flags??{})) game?.receiveDuelFlag(flag.id,flag.owner===slot,flag.revision);
+        game?.restoreTravels(message.travels??[],slot);
         if(room.winner!==null) game?.finishDuel(room.winner===slot);
         break;
       }
@@ -276,6 +277,13 @@ export function onlineDuel(scene){
         break;
       }
       case 'noise':game?.receiveOpponentNoise(message);break;
+      case 'tracking':game?.receiveTracking(message.contacts);break;
+      case 'tracking-intel':game?.receiveTrackingIntel(message.kind,message.marks);break;
+      case 'flag-progress':game?.receiveFlagProgress(message.id,message.progress,message.contested);break;
+      case 'flag-stop':game?.receiveFlagStop(message.id);break;
+      case 'flag-alert':game?.receiveFlagAlert(message);break;
+      case 'travel':game?.receiveTravel(message,slot);break;
+      case 'travel-denied':game?.denyTravel();break;
       case 'smoke':game?.receiveDuelSmoke(message);break;
       case 'doubles':drawDoubles(message.items);break;
       case 'network':remoteDevice(message.device);break;
@@ -470,7 +478,7 @@ export function onlineDuel(scene){
     }
     const local=game?.duelPose();
     const distance=ghost&&local?Math.hypot(local.x-ghost.x,local.z-ghost.z):Infinity;
-    const visible=distance<350&&!ghost.hidden;
+    const visible=distance<350&&!ghost.hidden&&!game?.isOpponentFlying();
     appearance.root.visible=visible&&!ghost.disguised;
     rock.visible=visible&&ghost.disguised;
     if(visible){
@@ -537,6 +545,7 @@ export function onlineDuel(scene){
     open:lobby,
     active:()=>!!room,
     launchReady:()=>!!room?.starts&&online&&serverNow()>=room.starts,
+    serverTime:serverNow,
     secondsAt,
     seconds:()=>room?.starts?(serverNow()-room.starts)/1000:0,
     role:()=>room?.starts?duelRole(slot,serverNow(),room.starts,room.initialHunter):'chouris',
@@ -575,9 +584,12 @@ export function onlineDuel(scene){
     reportDuel(){return send({type:'duel-report'});},
     smoke(at){send({type:'smoke',at:[at.x,at.y,at.z]});},
     beginFlag(id){send({type:'flag-start',id});},
+    travel(from,to){return online&&send({type:'travel-start',from,to});},
+    stopFlag(){send({type:'flag-stop'});},
     flag(id){send({type:'flag',id});return true;},
     warp(reason){send({type:'warp',reason});},
     report(signal){if(signal.source==='player'&&(signal.fake||!signal.kind.startsWith('collect-'))) send({type:'noise',kind:signal.kind,range:signal.range,continuous:signal.continuous,fake:signal.fake,scripted:signal.scripted,at:[signal.x,signal.y,signal.z]});},
+    canCapture:()=>online&&ghost&&seen!==null,
     capture(){
       if(!ghost||seen===null) return false;
       sendPose(performance.now());
