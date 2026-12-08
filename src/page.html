@@ -76,6 +76,7 @@
     <div id="cycle-clock" data-role="chouris"><span id="cycle-role">Chouris</span><strong id="cycle-time">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small></div>
     <div id="mini-wrap">
       <button id="mini-map-panel" type="button" aria-label="Ouvrir la carte"><canvas id="mini-map" width="480" height="480"></canvas><span>N</span><small>200 m</small><kbd>M</kbd></button>
+      <output id="strategic-flag" aria-label="Drapeau stratégique" aria-live="polite"></output>
       <div id="menu-shortcuts">
         <button id="mini-out" type="button" aria-label="Dézoomer la mini-carte" title="Dézoomer · touche −">−</button>
         <button id="mini-in" type="button" aria-label="Zoomer la mini-carte" title="Zoomer · touche +">+</button>
@@ -136,6 +137,7 @@
         <div id="atlas-scale"><span>500 m</span></div>
       </div>
       <div class="atlas-sidebar">
+        <p id="strategic-atlas"></p>
         <label for="atlas-places">Lieux à explorer</label>
         <select id="atlas-places"></select>
         <h3 id="atlas-place-name"></h3>

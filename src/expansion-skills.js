@@ -141,7 +141,7 @@ export function expansionSkills(scene,movement,world,rival,session,feedback,{dou
           reciprocalUntil=now()+item.duration;
           rival.hit('reciprocal',{...player,duration:item.duration},now());
           effects.pulse(player,azure,now(),22,1.1);
-          feedback('Vos deux positions sont révélées','reciprocal');
+          feedback('Vos deux secteurs sont révélés','reciprocal');
         };
       case 'tracks': return ()=>effects.pulse(player,amber,now(),14);
       case 'shock':
@@ -216,8 +216,11 @@ export function expansionSkills(scene,movement,world,rival,session,feedback,{dou
     const enemy=rival.position();
     const marks=[];
     if(reciprocalUntil>time&&enemy){
-      marks.push({...enemy,kind:'opponent-reveal',start:time,end:reciprocalUntil,color:'#ff525b'});
-      marks.push({...player,kind:'opponent-reveal',start:time,end:reciprocalUntil,color:'#60c7ff'});
+      const radius=byId.reciprocal.radius;
+      for(const [actor,color] of [[enemy,'#ff525b'],[player,'#60c7ff']]){
+        marks.push({x:Math.round(actor.x/radius)*radius,z:Math.round(actor.z/radius)*radius,radius,
+          kind:'reciprocal-zone',start:time,end:reciprocalUntil,color});
+      }
     }
     if(passage){
       passage.ends.forEach((entry,index)=>marks.push({...entry,kind:'portal-node',id:'portal-'+index,label:'Portail '+(index+1),

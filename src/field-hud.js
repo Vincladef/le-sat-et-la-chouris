@@ -1,3 +1,5 @@
+import { formatGold } from './economy.js';
+import { strategicReward } from './territory-rules.js';
 import { byId } from './catalog.js';
 import { icon } from './game-art.js';
 import { sites, worldEdge } from './regions.js';
@@ -25,6 +27,7 @@ export function fieldHud(movement,getSession,actions) {
   const role=document.querySelector('#cycle-role'), score=document.querySelector('#capture-score');
   const clock=document.querySelector('#cycle-clock');
   const time=document.querySelector('#cycle-time');
+  const strategic=document.querySelector('#strategic-flag');
   const ledger=document.querySelector('#gold-value');
   const menuGold=document.querySelector('#menu-gold');
   const menuClock=document.querySelector('#menu-clock');
@@ -153,14 +156,14 @@ export function fieldHud(movement,getSession,actions) {
       if(performance.now()>gainEnd) goldGain=0;
       goldGain+=value;
       gainEnd=performance.now()+1300;
-      gain.textContent='+'+goldGain;
+      gain.textContent='+'+formatGold(goldGain);
       gain.hidden=false;
     },
     spent(){spentUntil=performance.now()+460;},
-    territoryIncome(value,count){
+    territoryIncome(value,count,bonus){
       flagNoticeUntil=performance.now()+5200;
       flagNotice.firstElementChild.textContent='Revenu territorial';
-      flagNotice.lastElementChild.textContent='+'+value+' or · '+count+(count===1?' drapeau':' drapeaux');
+      flagNotice.lastElementChild.textContent='+'+formatGold(value)+' or · '+count+(count===1?' drapeau':' drapeaux')+(bonus?' · prime +'+bonus:'');
       flagNotice.dataset.owner='player';
     },
     territoryNotice(name,owner){
@@ -189,11 +192,17 @@ export function fieldHud(movement,getSession,actions) {
         goldFrom=shownGold;goldTo=state.gold;goldAt=now;
       }
       const progress=Math.min(1,(now-goldAt)/350);
-      shownGold=Math.round(goldTo+(goldFrom-goldTo)*(1-progress)**3);
-      if(ledger.textContent!==String(shownGold)) ledger.textContent=shownGold;
-      if(menuGold.querySelector('strong').textContent!==String(shownGold)) menuGold.querySelector('strong').textContent=shownGold;
+      shownGold=Math.round(4*(goldTo+(goldFrom-goldTo)*(1-progress)**3))/4;
+      const balance=formatGold(shownGold);
+      if(ledger.textContent!==balance) ledger.textContent=balance;
+      if(menuGold.querySelector('strong').textContent!==balance) menuGold.querySelector('strong').textContent=balance;
       menuGold.classList.toggle('spending',now<spentUntil);
       if(!state.started) return;
+      const objective=flags.strategic();
+      if(strategic.dataset.site!==objective?.id){
+        strategic.dataset.site=objective?.id??'';
+        strategic.textContent=objective?objective.name+' · +'+strategicReward+' or':'';
+      }
       const scoreText=state.score.join(' — ');
       if(score.textContent!==scoreText) score.textContent=scoreText;
       const flag=flags.progress();
@@ -281,7 +290,7 @@ export function fieldHud(movement,getSession,actions) {
       const info=pending?'Ouverture… '+Math.max(.1,pending.end-state.seconds).toFixed(1)+' s':
         preview?(preview.item.id==='blink'?(preview.at.valid?'Confirmer la téléportation · 200 m max.':'Vise un sol dégagé · 200 m max.'):
           preview.at.valid?'Clic pour poser '+preview.item.name.toLowerCase():'Emplacement occupé'):
-        nearby?(nearby.illusion?'Examiner':nearby.stage===1?'Reprendre le choix':'Ouvrir le coffre'):
+        nearby?(nearby.illusion&&!nearby.chestLike?'Examiner':nearby.stage===1?'Reprendre le choix':'Ouvrir le coffre'):
         skills.expansion.portalHere()?'Traverser le portail':!movement.observer()&&flags.near(flight)?'Capturer le drapeau':'';
       prompt.hidden=!(info&&active);
       prompt.disabled=!!pending||!!preview&&!preview.at.valid;

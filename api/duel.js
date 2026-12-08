@@ -1,13 +1,15 @@
+import { allowsFlagDefense, strategicBonuses } from '../src/territory-rules.js';
+import { soundFamily, soundPerception, soundRange } from '../src/sound-rules.js';
 import http from 'node:http';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import pg from 'pg';
 import { regionalHeight, sites } from '../src/regions.js';
 import { captureCheck, defaultMode, duelRole, duelVersion, initialHunter, modes, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
-import { acquire, chooseReward, exchangeFragments, gather, newWallet, settleTerritory, walletView } from '../src/economy.js';
+import { acquire, chooseReward, coinTier, exchangeFragments, gather, newWallet, settleTerritory, walletView } from '../src/economy.js';
 import { fixedLoot, findLoot, eligibleGround } from '../src/loot-layout.js';
-import { byId } from '../src/catalog.js';
-import { newTelemetry, observeDuel, recordCapture, recordUse, reportDuel } from '../src/duel-telemetry.js';
+import { byId, fakeNoises } from '../src/catalog.js';
+import { newTelemetry, observeDuel, recordCapture, recordDecision, recordUse, reportDuel } from '../src/duel-telemetry.js';
 
 const schema=`CREATE TABLE IF NOT EXISTS duel_rooms (
   code text primary key, host text not null, guest text, seed bigint not null,
@@ -31,7 +33,7 @@ ALTER TABLE duel_rooms
 const lobbyVersion=duelVersion, presenceMs=12_000, launchDelay=3500;
 const roomCode=/^[A-HJ-NP-Z2-9]{7}$/;
 const roomAlphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const soundKinds=new Set('walk sprint turbo landing collect chest jetpack glider blink exploration explosion network net radarExact flare portal blast flash shock substitution banish'.split(' '));
+const soundKinds=new Set('walk sprint turbo landing collect-small collect-large collect-pouch chest chest-hidden chest-perched chest-sealed jetpack glider blink exploration explosion network net radarExact flare portal blast flash shock substitution banish'.split(' '));
 const warpRange={blink:[205,88_000],portal:[2500,1900],substitution:[byId.substitution.range+5,(byId.substitution.cooldown-1)*1000],banish:[310,1900]};
 const impacts={shock:byId.shock,flash:byId.flash};
 const spot=(at)=>Array.isArray(at)&&at.length===3&&at.every(Number.isFinite)&&Math.max(Math.abs(at[0]),Math.abs(at[2]))<=worldLimit&&at[1]>-75&&at[1]<550;
@@ -90,6 +92,15 @@ function forward(event){
       client.walletRevision=body.wallet.revision;client.owned=new Set(body.wallet.owned);
     }
     if(client.slot===from&&['pose','noise','effect','smoke','doubles','network','illusions'].includes(kind)) continue;
+    if(kind==='noise'){
+      const listener=room.histories[client.slot].at(-1);
+      const now=Date.now();
+      if(!listener||now-listener.at>700) continue;
+      const boost=client.hearingUntil>now?byId.hearing.hearingMultiplier:1;
+      const heard=soundPerception(listener,body,boost,regionalHeight);
+      if(heard) send(client,{type:'noise',...heard});
+      continue;
+    }
     send(client,kind==='network'?{type:kind,device:body}:{type:kind,...body});
   }
 }
@@ -309,6 +320,7 @@ async function enter(socket,msg){
     room.illusions=new Map(Object.values(storedWorld.illusions).filter(entry=>entry.expires>now).map(entry=>[entry.id,entry]));
     socket.lastCast=new Map(Object.entries(storedWorld.casts[slot]));
     socket.lastNetwork=storedWorld.casts[slot].installation??-Infinity;
+    socket.hearingUntil=Number(record.starts)+((record.match.telemetry.players[slot].lastUses.hearing??-Infinity)+byId.hearing.duration)*1000;
     const saved=record.match.telemetry.players[slot].position;
     socket.savedPose=saved&&{x:saved[0],z:saved[1],yaw:saved[2]};
     const claimed=Object.keys(record.match.claims);
@@ -353,14 +365,15 @@ function territoryPayments(row,now){
   return row.match.wallets.flatMap((wallet,slot)=>{
     if(cycle<=wallet.cycle) return [];
     const count=Object.values(row.flags).filter(flag=>flag.owner===slot).length;
-    const value=settleTerritory(wallet,cycle,count);
-    return [{slot,value,count}];
+    const bonus=strategicBonuses(Number(row.seed),wallet.cycle,cycle,id=>row.flags[id]?.owner===slot);
+    const value=settleTerritory(wallet,cycle,count,bonus);
+    return [{slot,value,count,bonus}];
   });
 }
 
 function sendPayments(room,row,payments){
-  for(const {slot,value,count} of payments){
-    publish(room,'economy',{wallet:walletView(row.match.wallets[slot]),receipt:{type:'territory',value,count}},slot);
+  for(const {slot,value,count,bonus} of payments){
+    publish(room,'economy',{wallet:walletView(row.match.wallets[slot]),receipt:{type:'territory',value,count,bonus}},slot);
   }
 }
 
@@ -380,7 +393,7 @@ async function lootClaim(socket,msg,position,now){
     record.match.claims[msg.id]=slot;
     if(reward) chooseReward(wallet,reward);
     else gather(wallet,loot.value);
-    record.match.telemetry.players[slot].lastDecision=elapsed(record,now);
+    recordDecision(record.match.telemetry,slot,reward?'coffre':'pickup',elapsed(record,now));
     return true;
   });
   if(!row) return denied();
@@ -388,6 +401,10 @@ async function lootClaim(socket,msg,position,now){
   const receipt=reward?{type:'reward',spec:reward}:{type:'coin',value:loot.value};
   publish(room,'economy',{wallet:walletView(row.match.wallets[slot]),receipt},slot);
   publish(room,'loot-taken',{id:msg.id,owner:slot});
+  if(loot.kind==='coin'&&!position.hidden){
+    const kind='collect-'+coinTier(loot.value);
+    publish(room,'noise',{x:loot.x,y:position.y,z:loot.z,kind,range:soundRange(kind),duration:2.6},slot);
+  }
 }
 
 async function manageWallet(socket,msg,now){
@@ -409,7 +426,7 @@ async function manageWallet(socket,msg,now){
       if(!gold) return false;
       receipt={type:'coin',value:gold};
     }
-    record.match.telemetry.players[slot].lastDecision=elapsed(record,now);
+    recordDecision(record.match.telemetry,slot,msg.type==='buy'?'achat':'conversion',elapsed(record,now));
     return true;
   });
   if(!row) return send(socket,{type:'wallet-denied',id:msg.id});
@@ -469,7 +486,7 @@ async function captureFlag(socket,id,now){
     payments.push(...territoryPayments(row,now));
     flag={id,owner:slot,revision:(prior?.revision??0)+1,at:now};
     row.flags[id]=flag;
-    row.match.telemetry.players[slot].lastDecision=elapsed(row,now);
+    recordDecision(row.match.telemetry,slot,prior?'drapeau repris':'drapeau pris',elapsed(row,now));
     return true;
   });
   if(record){sendPayments(room,record,payments);publish(room,'flag',flag);}
@@ -509,7 +526,9 @@ async function worldAction(socket,msg,position,now){
     const row=await updateWorld(socket,now,state=>{
       const casts=state.casts[slot];
       if(now-(casts.installation??-Infinity)<29_000||now-(casts[item.id]??-Infinity)<(item.cooldown-1)*1000||
-        Object.hasOwn(state.networks,body.id)||Object.values(state.networks).filter(entry=>entry.owner===slot).length>=5) return false;
+        Object.hasOwn(state.networks,body.id)) return false;
+      const existing=Object.values(state.networks).filter(entry=>entry.owner===slot);
+      if(existing.length>=5||!allowsFlagDefense(item,body,existing)) return false;
       casts.installation=casts[item.id]=now;
       state.networks[body.id]=body;
       return true;
@@ -564,7 +583,8 @@ async function worldAction(socket,msg,position,now){
       if(mode==='divert'){
         const replacement=slot+'-'+msg.replacement;
         if(!/^network-\d{1,5}$/.test(msg.replacement)||Object.hasOwn(state.networks,replacement)||
-          Object.values(state.networks).filter(network=>network.owner===slot).length>=5) return false;
+          Object.values(state.networks).filter(network=>network.owner===slot).length>=5||
+          !allowsFlagDefense(byId[entry.type],entry,Object.values(state.networks).filter(network=>network.owner===slot))) return false;
         moved={...entry,id:replacement,owner:slot,disabled:false,armedAt:now+450};
         state.networks[replacement]=moved;
       }
@@ -654,6 +674,7 @@ async function message(socket,msg){
   if(msg.type==='use'&&typeof msg.id==='string'&&Object.hasOwn(byId,msg.id)&&socket.owned.has(msg.id)){
     const row=await updateRoom(room.record.code,entry=>playing(entry,socket,now)&&
       recordUse(entry.match.telemetry,slot,byId[msg.id],elapsed(entry,now)));
+    if(row&&msg.id==='hearing') socket.hearingUntil=now+byId.hearing.duration*1000;
     if(row&&['jam','reciprocal'].includes(msg.id)){
       socket.transient??={};
       socket.transient[msg.id]=now+byId[msg.id].duration*1000;
@@ -675,12 +696,35 @@ async function message(socket,msg){
     if(now-last>=cooldown){socket.permit={range,until:now+1500};socket.lastWarp.set(msg.reason,now);}
   }
   if(msg.type==='noise'&&now-socket.lastNoise>85&&soundKinds.has(msg.kind)){
-    const at=msg.at;
-    if(!Array.isArray(at)||at.length!==3||!at.every(Number.isFinite)||Math.max(Math.abs(at[0]),Math.abs(at[2]))>worldLimit||
-      Math.hypot(at[0]-position.x,at[2]-position.z)> (msg.fake===true&&socket.owned.has('sound')?worldLimit*3:['flare','portal','explosion','substitution','blink','banish'].includes(msg.kind)?1240:msg.fake===true&&(socket.owned.has('double')||socket.owned.has('ghost'))?540:270)) return;
+    const kind=msg.kind, scripted=msg.scripted===true;
+    const fake=msg.fake===true;
+    if(scripted&&(!fake||!socket.owned.has('sound')||!Object.hasOwn(fakeNoises,kind)||
+      now-(socket.lastScripted??-Infinity)<(byId.sound.cooldown-1)*1000)) return;
+    if(fake&&!scripted&&(!['walk','sprint'].includes(kind)||!socket.owned.has('double')&&!socket.owned.has('ghost'))) return;
+    if(!scripted&&soundFamily(kind)==='collect') return;
+    if(!fake&&(position.hidden||position.crawling&&soundFamily(kind)==='step')) return;
+    const radius=scripted?worldLimit*3:fake?540:['flare','portal','explosion','substitution','blink','banish'].includes(kind)?1240:270;
+    if(!spot(msg.at)||gap(point(msg.at),position)>radius) return;
+    const range=soundRange(kind,Math.max(1,Math.min(kind==='flare'?2400:1200,Number(msg.range)||0)));
     socket.lastNoise=now;
-    const range=Math.max(1,Math.min(msg.kind==='flare'?2400:1200,Number(msg.range)||0));
-    publish(room,'noise',{x:at[0],y:at[1],z:at[2],range,kind:msg.kind,role:duelRole(slot,now,room.record.starts,initialHunter(room.record.seed)),continuous:msg.continuous===true},slot);
+    if(scripted) socket.lastScripted=now;
+    const family=soundFamily(kind);
+    const duration=family==='step'?1.8:family==='chest'?4:family==='collect'?2.6:2.1;
+    const origin=point(msg.at), continuous=msg.continuous===true;
+    publish(room,'noise',{...origin,range,kind,duration,continuous},slot);
+    if(scripted&&family==='step'){
+      const direction=Math.random()*Math.PI*2;
+      for(let step=1;step<=2;step++){
+        const timer=setTimeout(()=>{
+          if(socket.readyState!==1||room.record.winner!==null) return;
+          const distance=step*(kind==='sprint'?3.4:1.75);
+          const x=origin.x+Math.cos(direction)*distance,z=origin.z+Math.sin(direction)*distance;
+          if(Math.max(Math.abs(x),Math.abs(z))>worldLimit) return;
+          publish(room,'noise',{x,y:regionalHeight(x,z),z,range,kind,duration,continuous},slot);
+        },step*(kind==='sprint'?290:410));
+        timer.unref?.();
+      }
+    }
   }
   if(msg.type==='effect') return impact(socket,msg,position,now);
 }

@@ -1,3 +1,4 @@
+import { coinTier } from './economy.js';
 import * as T from 'three';
 import { Geometry, color, tau, v } from './geometry.js';
 import { inkMaterial } from './materials.js';
@@ -127,7 +128,7 @@ export function lootModels() {
     return root;
   }
   return {
-    coin(value){return engraved(value===20?bag:value===5?large:coin,value===20?paint:gold,ink);},
+    coin(value){const tier=coinTier(value);return engraved(tier==='pouch'?bag:tier==='large'?large:coin,tier==='pouch'?paint:gold,ink);},
     chest(){
       const root=new T.Group();
       root.add(engraved(chest,paint));

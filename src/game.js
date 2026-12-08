@@ -1,3 +1,5 @@
+import { coinValues } from './economy.js';
+import { strategicFlag, strategicReward } from './territory-rules.js';
 import { atlas } from './atlas.js';
 import { byId } from './catalog.js';
 import { newExpedition } from './expedition.js';
@@ -69,14 +71,12 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     signal(signal){
       if(onlineRound) connectedOpponent.report(signal);
       else rival.considers(signal,session.state.seconds);
-      if(signal.source!=='rival') return;
-      const player=movement.location();
-      const dx=signal.x-player.x,dz=signal.z-player.z,d=Math.hypot(dx,dz);
-      const reach=signal.range*(session.activeEffect('hearing')?byId.hearing.hearingMultiplier:1);
-      if(d>reach) return;
-      const pan=(dx*Math.cos(player.yaw)-dz*Math.sin(player.yaw))/Math.max(1,d);
-      const cue=({chest:'chest',explosion:'alert',collect:'coin',radarExact:'alert',net:'take'})[signal.kind]??'step';
-      audio.play(cue,Math.max(.09,.65*(1-d/reach)),pan);
+    },
+    heard(signal){
+      const yaw=movement.location().yaw;
+      const pan=Math.cos(signal.bearing+yaw);
+      const cue=({chest:'chest',explosion:'alert',collect:'coin',radarExact:'alert',net:'take',jetpack:'jet'})[signal.family]??'step';
+      audio.play(cue,signal.volume,pan,signal.clarity);
     },
   });
   const flags=territoryFlags(scene,movement,(flag,owner,revision)=>{
@@ -328,7 +328,12 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
         }
         return;
       }
-      if(!current.at.valid){hud.note(id==='blink'?'Vise une destination libre à moins de 200 m':'Vise un sol libre à proximité',id);return;}
+      if(!current.at.valid){
+        const reason=current.at.blockedFlag?'Ce dispositif bloquerait l’accès au drapeau. Décale-le.':
+          id==='blink'?'Vise une destination libre à moins de 200 m':'Vise un sol libre à proximité';
+        hud.note(reason,id);
+        return;
+      }
       if(id==='banish'){
         const at={...current.at};
         openMenu('map');
@@ -426,7 +431,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           hud.award(entry.value);
           if(performance.now()-receiptTime>83){
             receiptTime=performance.now();
-            audio.play(entry.value>=20?'bag':'coin',entry.value>1?.87:.60);
+            audio.play(entry.value>=coinValues.pouch?'bag':'coin',entry.value>=coinValues.large?.87:.60);
           }
           break;
         case 'reward':
@@ -446,7 +451,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           audio.play(({turbo:'turbo',blast:'turbo',portal:'portal',blink:'portal',flare:'flare',flash:'flare',jetpack:'jet',spectre:'spectral',ghost:'spectral',morph:'spectral'})[entry.id]??'use',byId[entry.id].throwable?.31:.85);
           break;
         case 'territory':
-          if(entry.value){hud.territoryIncome(entry.value,entry.count);hud.award(entry.value);audio.play('bag',.68);}
+          if(entry.value){hud.territoryIncome(entry.value,entry.count,entry.bonus);hud.award(entry.value);audio.play('bag',.68);}
           break;
         case 'point':
           hud.note(entry.won?'Capture marquée · reprise protégée':'Point adverse · reprise protégée','net');
@@ -454,7 +459,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           if(!onlineRound){protectionUntil=session.state.seconds+respawnProtectionMs/1000;moveAfterCapture(0,session.state.score[0]+session.state.score[1],entry.won?0:1);}
           break;
         case 'inversion':
-          if(!onlineRound) session.territory(session.state.cycle,flags.ownedCount());
+          if(!onlineRound) session.territory(session.state.cycle,flags.ownedCount(),flags.controls);
           skills.inversion();
           hud.flip(entry.role==='sat'?'Sat':'Chouris');
           audio.play('inversion');
@@ -610,9 +615,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     illusionInspected(...args){world.illusionInspected(...args);},
     receiveFlagCapture(data={}){return flags.receive(data,session.state.seconds);},
     receiveOpponentEffect(id,data={}){return skills.receiveEffect(id,data);},
-    receiveOpponentNoise({x,y,z,range,kind='sound',role,continuous}){
-      world.emit(x,y,z,{range,kind,role,continuous,source:'rival',duration:2.1});
-    },
+    receiveOpponentNoise(perception){world.heard(perception);},
     animate(now,time){
       if(movement.isActive()&&!session.state.started) {
         if(!onlineRound||connectedOpponent.launchReady()){
@@ -645,6 +648,12 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
         audio.play('count',.82);
       }
       drain();
+      const objective=strategicFlag(session.state.seed,session.state.cycle);
+      if(flags.strategic()?.id!==objective.id){
+        flags.updateObjective(session.state.seed,session.state.cycle);
+        const next=strategicFlag(session.state.seed,session.state.cycle+1);
+        document.querySelector('#strategic-atlas').textContent=objective.name+' · +'+strategicReward+' or à l’inversion. Puis '+next.name+'.';
+      }
       flags.step(session.state.seconds,movement.location(),canUse()&&!movement.observer(),rival.position());
       hud.update(world,zoom,charge?chargePower(now):null,skills,flags);
       if(menu.panel.open&&menu.tab()==='map'&&now-atlasTime>110){

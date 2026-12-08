@@ -1,3 +1,4 @@
+import { soundRange } from './sound-rules.js';
 import { byId, fakeNoises } from './catalog.js';
 import { expansionSkills } from './expansion-skills.js';
 import { clamp } from './geometry.js';
@@ -121,19 +122,22 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
     const current=session(), config=fakeNoises[kind];
     if(!config||!at||![at.x,at.z].every(Number.isFinite)||Math.max(Math.abs(at.x),Math.abs(at.z))>worldEdge||!current.use('sound')) return false;
     const when=now()+clamp(delay,0,180);
-    const event={x:at.x,z:at.z,y:movement.surface(at.x,at.z),when,kind,range:config.range,role:current.state.role};
+    const event={x:at.x,z:at.z,y:movement.surface(at.x,at.z),when,kind,range:soundRange(kind,config.range),role:current.state.role};
     if(delay>0) scheduled.push(event);else playFake(event);
     return true;
   }
 
   function playFake(event){
-    world.emit(event.x,event.y,event.z,{range:event.range,kind:event.kind,role:event.role,duration:7,self:true,fake:true});
+    world.emit(event.x,event.y,event.z,{range:event.range,kind:event.kind,role:event.role,duration:2.1,self:true,fake:true,scripted:true,continuous:['walk','sprint'].includes(event.kind)});
   }
 
   function inversion(){
     world.inversion();
     const enemy=rival.position();
-    if(enemy) ping(enemy,'opponent-reveal',4,{color:'#d8667c'});
+    if(detectable(enemy)){
+      const radius=95;
+      ping({x:Math.round(enemy.x/radius)*radius,z:Math.round(enemy.z/radius)*radius},'inversion-fix',4,{radius,color:'#d8667c'});
+    }
   }
 
   function capture(){
@@ -167,9 +171,11 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
       case 'jam':forcedJamUntil=time+.85;return true;
       case 'reciprocal':
         if(Number.isFinite(data.x+data.z)){
+          const radius=byId.reciprocal.radius;
+          const zone={x:Math.round(data.x/radius)*radius,z:Math.round(data.z/radius)*radius};
           let active=intelligence.find(entry=>entry.label==='Révélation réciproque');
-          if(!active) active=ping(data,'opponent-reveal',.8,{label:'Révélation réciproque'});
-          Object.assign(active,{x:data.x,z:data.z,end:time+.8});
+          if(!active) active=ping(zone,'reciprocal-zone',.8,{radius,label:'Révélation réciproque'});
+          Object.assign(active,{...zone,end:time+.8});
         }
         return true;
       case 'slow':slowedUntil=time+.7;break;
@@ -302,8 +308,6 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
       if(!mark) mark=ping(enemy,'radar-exact',exactUntil-time,{label:'Radar omniscient'});
       mark.x=enemy.x;mark.z=enemy.z;
     }
-    const tagged=intelligence.find(entry=>entry.kind==='thermal-fix');
-    if(tagged&&detectable(enemy)&&!jammed()){tagged.x=enemy.x;tagged.z=enemy.z;}
   }
 
   function hostileNetworks(){

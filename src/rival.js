@@ -1,3 +1,4 @@
+import { soundPerception } from './sound-rules.js';
 import { byId } from './catalog.js';
 import * as T from 'three';
 import { clamp } from './geometry.js';
@@ -102,13 +103,14 @@ export function soloRival(scene,movement){
   }
 
   function considers(signal,now){
-    if(!live||gap(state,signal)>signal.range||
-      signal.source==='rival'||signal.range<=0) return;
-    if(signal.fake&&deny&&gap(signal,deny)<8&&now<deny.until) return;
-    if(thought?.fake&&!signal.fake&&signal.range<20&&now<interest) return;
-    if(!signal.fake&&signal.kind==='sound'&&state.conceal>.7) return;
-    thought={x:signal.x,z:signal.z,fake:!!signal.fake,kind:signal.kind};
-    interest=now+(signal.fake?9:signal.kind==='brouillé'?2.5:5);
+    if(!live||signal.source==='rival'||state.conceal>.7&&signal.kind==='sound') return;
+    if(deny&&gap(signal,deny)<8&&now<deny.until) return;
+    const heard=soundPerception(state,signal);
+    if(!heard) return;
+    const x=heard.precision==='bearing'?state.x+55*Math.cos(heard.bearing):heard.x;
+    const z=heard.precision==='bearing'?state.z+55*Math.sin(heard.bearing):heard.z;
+    thought={x,z,fake:!!signal.fake,kind:signal.kind};
+    interest=now+5;
   }
 
   function sees(player,visibility,now){

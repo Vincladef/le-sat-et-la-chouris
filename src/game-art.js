@@ -49,7 +49,7 @@ export function fieldAudio(isEnabled) {
       if(audio.state==='suspended') audio.resume().catch(()=>{});
     },
     muffle(amount){damping=1-Math.max(0,Math.min(.55,amount));},
-    play(cue,volume=.85,pan=0) {
+    play(cue,volume=.85,pan=0,clarity=1) {
       if(!audio||audio.state!=='running'||!isEnabled()) return;
       let at=audio.currentTime;
       const pattern=patterns[cue]??patterns.use;
@@ -57,6 +57,11 @@ export function fieldAudio(isEnabled) {
       if(spatial){
         spatial.pan.value=pan;
         spatial.connect(audio.destination);
+      }
+      const filter=clarity<1?audio.createBiquadFilter():null;
+      if(filter){
+        filter.type='lowpass';filter.frequency.value=280+clarity*2900;
+        filter.connect(spatial??audio.destination);
       }
       for(let i=0;i<pattern.length;i++){
         const [frequency,length]=pattern[i];
@@ -67,8 +72,8 @@ export function fieldAudio(isEnabled) {
         envelope.gain.setValueAtTime(.0001,at);
         envelope.gain.exponentialRampToValueAtTime(Math.max(.001,.08*volume*damping),at+.012);
         envelope.gain.exponentialRampToValueAtTime(.0001,at+length);
-        tone.connect(envelope).connect(spatial??audio.destination);
-        if(spatial&&i===pattern.length-1) tone.onended=()=>spatial.disconnect();
+        tone.connect(envelope).connect(filter??spatial??audio.destination);
+        if((spatial||filter)&&i===pattern.length-1) tone.onended=()=>{filter?.disconnect();spatial?.disconnect();};
         tone.start(at);tone.stop(at+length+.02);
         at+=length*.61;
       }

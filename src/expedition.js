@@ -1,3 +1,4 @@
+import { strategicBonuses } from './territory-rules.js';
 import { byId } from './catalog.js';
 
 import { acquire, chooseReward, exchangeFragments, gather, newWallet, quote, settleTerritory } from './economy.js';
@@ -68,10 +69,11 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
     return value;
   }
 
-  function territory(cycle,count){
-    const value=settleTerritory(wallet,cycle,count);
+  function territory(cycle,count,controls){
+    const bonus=strategicBonuses(seed,wallet.cycle,cycle,controls);
+    const value=settleTerritory(wallet,cycle,count,bonus);
     syncEconomy(wallet);
-    if(value) event('territory',{value,count});
+    if(value) event('territory',{value,count,bonus});
   }
 
   function score(at,wonLast=false){

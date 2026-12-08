@@ -1,16 +1,19 @@
 import { byId } from './catalog.js';
 
-export const coinValues={small:1,large:5,pouch:20};
+export const coinValues={small:.25,large:1.5,pouch:10};
+export const coinTier=value=>value===coinValues.pouch?'pouch':value===coinValues.large?'large':'small';
+const goldNumber=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});
+export const formatGold=value=>goldNumber.format(value);
 export const coinReach=1.6;
 export const fragmentValue=5;
 export const fragmentCashValue=2;
 export const fragmentCap=.45;
-export const territoryYield=[10,10,10,10,5,4,3,2];
+export const territoryYield=[20,15,10,5,3,2,2,1];
 export const regularGold=[18,25], rareGold=[30,45];
 
 export function newWallet(){
   return {gold:0,fragments:0,voucher:0,owned:[],revision:0,cycle:0,
-    stats:{income:{small:0,large:0,pouch:0,chest:0,territory:0,exchange:0},purchases:{},choices:{},fragments:{earned:0,spent:0,exchanged:0}}};
+    stats:{income:{small:0,large:0,pouch:0,chest:0,territory:0,strategic:0,exchange:0},purchases:{},choices:{},fragments:{earned:0,spent:0,exchanged:0}}};
 }
 
 export function rewardsFor(seed,rare){
@@ -29,7 +32,7 @@ export function quote(wallet,id,useFragments=true){
 
 export function gather(wallet,value){
   wallet.gold+=value;
-  wallet.stats.income[value===coinValues.pouch?'pouch':value===coinValues.large?'large':'small']+=value;
+  wallet.stats.income[coinTier(value)]+=value;
   wallet.revision++;
 }
 
@@ -87,14 +90,15 @@ export function flagIncome(count){
   return territoryYield.slice(0,Math.max(0,count)).reduce((sum,value)=>sum+value,0);
 }
 
-export function settleTerritory(wallet,cycle,count){
+export function settleTerritory(wallet,cycle,count,bonus=0){
   if(cycle<=wallet.cycle) return 0;
   const gold=flagIncome(count)*(cycle-wallet.cycle);
   wallet.cycle=cycle;
-  wallet.gold+=gold;
+  wallet.gold+=gold+bonus;
   wallet.stats.income.territory+=gold;
+  wallet.stats.income.strategic=(wallet.stats.income.strategic??0)+bonus;
   wallet.revision++;
-  return gold;
+  return gold+bonus;
 }
 
 export function walletView({gold,fragments,voucher,owned,revision,cycle}){

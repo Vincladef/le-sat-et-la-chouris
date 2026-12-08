@@ -1,0 +1,38 @@
+export const soundRanges={
+  walk:65,sprint:200,turbo:350,jetpack:800,
+  'collect-small':25,'collect-large':60,'collect-pouch':150,
+  chest:350,'chest-hidden':350,'chest-perched':650,'chest-sealed':900,
+};
+
+export const chestNoiseKind=type=>type==='ordinary'?'chest':'chest-'+type;
+export const soundRange=(kind,fallback)=>soundRanges[kind]??fallback;
+
+export function soundFamily(kind){
+  if(kind.startsWith('collect-')) return 'collect';
+  if(kind.startsWith('chest')) return 'chest';
+  if(kind==='walk'||kind==='sprint'||kind==='turbo'||kind==='landing') return 'step';
+  return kind;
+}
+
+export function soundPerception(listener,sound,hearingMultiplier=1,groundHeight){
+  const dx=sound.x-listener.x,dz=sound.z-listener.z;
+  const d=Math.hypot(dx,dz), range=soundRange(sound.kind,sound.range);
+  if(!Number.isFinite(d+range)||range<=0||d>range*hearingMultiplier) return null;
+  const ratio=d/(range*hearingMultiplier);
+  const family=soundFamily(sound.kind);
+  const steps=family==='step';
+  const near=d<=Math.min(steps?32:44,range*.38);
+  const middle=d<=Math.min(steps?115:190,range*.72);
+  const precision=near?'near':middle?'area':'bearing';
+  const angle=Math.atan2(dz,dx), angularStep=Math.PI/(near?12:middle?8:6);
+  const bearing=Math.round(angle/angularStep)*angularStep;
+  const blocked=groundHeight&&d>8&&[.25,.5,.75].some(t=>
+    groundHeight(listener.x+dx*t,listener.z+dz*t)>listener.y+(sound.y-listener.y)*t+2.6);
+  const volume=Math.max(.07,(1-ratio*.91)*(blocked?.60:.92));
+  const clarity=blocked||precision==='bearing'?(steps?.24:.42):precision==='area'?.62:1;
+  const heard={precision,bearing,volume,clarity,family,highlight:hearingMultiplier>1,
+    duration:sound.duration,continuous:sound.continuous,kind:sound.kind};
+  if(precision==='bearing') return {...heard,x:listener.x,z:listener.z};
+  const cell=near?3:steps?44:64;
+  return {...heard,x:Math.round(sound.x/cell)*cell,z:Math.round(sound.z/cell)*cell,uncertainty:near?4:cell*.80};
+}

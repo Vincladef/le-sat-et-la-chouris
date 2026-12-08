@@ -1,5 +1,5 @@
 import { branches, byId, catalog, chestTypes, typeNames } from './catalog.js';
-import { fragmentCashValue, fragmentValue, voucherExchange } from './economy.js';
+import { formatGold, fragmentCashValue, fragmentValue, voucherExchange } from './economy.js';
 import { renderBar } from './field-hud.js';
 import { icon } from './game-art.js';
 import { powerCatalog } from './power-catalog.js';
@@ -42,7 +42,7 @@ export function expeditionMenu(map,getSession,actions) {
   function stateText(item,session){
     const status=session.availability(item.id);
     if(status==='locked') return byId[item.requires].name+' requis';
-    if(status==='poor') return (session.price(item.id)-session.state.gold)+' or manquant';
+    if(status==='poor') return formatGold(session.price(item.id)-session.state.gold)+' or manquant';
     return statusNames[status];
   }
 
@@ -200,7 +200,7 @@ export function expeditionMenu(map,getSession,actions) {
   });
   $('#test-gold').addEventListener('click',()=>{
     const balance=actions.testGold?.();
-    if(balance!==undefined) testResult.textContent='Solde d’essai · '+balance.toLocaleString('fr-FR')+' or';
+    if(balance!==undefined) testResult.textContent='Solde d’essai · '+formatGold(balance)+' or';
   });
   detail.addEventListener('click',event=>{
     if(event.target.closest('.catalog-back')){

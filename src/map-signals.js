@@ -21,7 +21,34 @@ export function drawSignals(ctx,signals,project,step,time,size,{labels=false}={}
     if(mark.kind==='territory-flag'){
       if(x>=0&&x<=size&&y>=0&&y<=size){
         ctx.translate(x,y);ctx.scale(unit,unit);ctx.strokeStyle='#253333';ctx.lineWidth=2;
+        if(mark.strategic){
+          ctx.beginPath();ctx.arc(0,0,11,0,Math.PI*2);ctx.stroke();
+          ctx.save();ctx.strokeStyle='#f9d376';ctx.lineWidth=1.6;ctx.stroke();ctx.restore();
+        }
         ctx.beginPath();ctx.moveTo(-4,7);ctx.lineTo(-4,-7);ctx.lineTo(7,-7);ctx.lineTo(5,-3);ctx.lineTo(7,1);ctx.lineTo(-4,1);ctx.fill();ctx.stroke();
+      }
+    }else if(mark.sound&&mark.precision){
+      const faded=Math.sqrt(1-phase);
+      ctx.globalAlpha=(mark.memory?.46:.92)*faded;
+      ctx.lineWidth=2*unit;
+      if(mark.precision==='bearing'){
+        const reach=24*unit, angle=mark.bearing;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.arc(x,y,reach,angle-Math.PI/12,angle+Math.PI/12);ctx.closePath();
+        ctx.save();ctx.globalAlpha*=.25;ctx.fill();ctx.restore();
+        ctx.stroke();
+        const px=x+Math.cos(angle)*reach,pz=y+Math.sin(angle)*reach;
+        ctx.beginPath();ctx.arc(px,pz,2.1*unit,0,Math.PI*2);ctx.fill();
+      }else{
+        const radius=Math.max((mark.precision==='near'?4:9)*unit,mark.uncertainty*step);
+        ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);
+        ctx.save();ctx.globalAlpha*=.28;ctx.fill();ctx.restore();
+        if(mark.precision==='area') ctx.setLineDash([4*unit,3*unit]);
+        ctx.stroke();
+      }
+      if(labels&&x>=0&&x<=size&&y>=0&&y<=size){
+        const key=Math.floor(x/50)+':'+Math.floor(y/32)+':'+(mark.precision==='bearing'?mark.bearing:'position');
+        const previous=oldest.get(key);
+        if(!previous||mark.start>previous.mark.start) oldest.set(key,{mark,x,y});
       }
     }else if(!labels&&(mark.sound&&mark.range>=600||mark.kind==='opponent-reveal')&&(x<0||x>size||y<0||y>size)){
       const angle=Math.atan2(y-size/2,x-size/2), dx=x-size/2,dy=y-size/2;
@@ -88,7 +115,7 @@ export function drawSignals(ctx,signals,project,step,time,size,{labels=false}={}
     const age=Math.max(0,Math.floor(time-mark.start));
     ctx.save();ctx.fillStyle='#25362ddd';
     ctx.font='600 '+Math.round(9*unit)+'px system-ui';
-    const title=(mark.illusory?'Piste illusoire':'Piste réelle')+' · '+age+' s';
+    const title=(mark.identified?(mark.illusory?'Piste illusoire':'Piste réelle'):'Piste non identifiée')+' · '+age+' s';
     const width=ctx.measureText(title).width+8*unit;
     const left=clamp(x+8*unit,0,Math.max(0,size-width)),top=clamp(y+7*unit,0,size-16*unit);
     ctx.fillRect(left,top,width,15*unit);ctx.fillStyle=mark.color;ctx.fillText(title,left+4*unit,top+10*unit);ctx.restore();

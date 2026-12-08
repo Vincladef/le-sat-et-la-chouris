@@ -1,14 +1,15 @@
 import * as T from 'three';
 import { clamp } from './geometry.js';
 import { sites } from './regions.js';
+import { flagCaptureTime, flagReach, strategicFlag } from './territory-rules.js';
 
 export const flagColors={neutral:'#f4d28e',player:'#60c7ff',rival:'#ff676b'};
-export const flagCaptureTime=6;
-const reach=4.2;
+
 const segments=10, rows=4;
 
 export function territoryFlags(scene,movement,onCapture,validateCapture){
   const flags=new Map();
+  let objective=null;
   const postMaterial=new T.MeshBasicMaterial({color:'#3a3025'});
   const footMaterial=new T.MeshBasicMaterial({color:'#746651'});
   const finialMaterial=new T.MeshBasicMaterial({color:'#e4b46e'});
@@ -61,7 +62,7 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
   }
 
   function closeTo(flag,player){
-    return Math.hypot(flag.x-player.x,flag.z-player.z)<=reach&&Math.abs(flag.y-player.y)<2.1;
+    return Math.hypot(flag.x-player.x,flag.z-player.z)<=flagReach&&Math.abs(flag.y-player.y)<2.1;
   }
 
   function near(player){
@@ -117,13 +118,16 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
       vertices.needsUpdate=true;
       const burst=clamp(1-(time-flag.changed)/1.8,0,1);
       flag.halo.material.color.set(tint);
-      flag.halo.material.opacity=capturing?.58+Math.sin(time*7)*.14:burst*.64+.23;
+      flag.halo.material.opacity=capturing?.58+Math.sin(time*7)*.14:burst*.55+(flag.id===objective?.id? .46+Math.sin(time*2.7)*.12:.23);
       flag.halo.scale.setScalar(capturing?1.18+progress*.62:1+burst*.8);
     }
   }
 
   return {
     near,start,step,
+    strategic:()=>objective,
+    updateObjective(seed,cycle){objective=strategicFlag(seed,cycle);},
+    controls:id=>flags.get(id)?.owner==='player',
     cancel(){current=null;},
     ownedCount:()=>[...flags.values()].filter(flag=>flag.owner==='player').length,
     progress:()=>current&&{name:current.flag.name,value:current.progress,contested:current.contested},
@@ -136,8 +140,8 @@ export function territoryFlags(scene,movement,onCapture,validateCapture){
       const flag=flags.get(id);
       return !!flag&&Number.isSafeInteger(revision)&&finish(flag,'rival',time,revision);
     },
-    signals:()=>[...flags.values()].map(({x,z,name,owner})=>({kind:'territory-flag',x,z,label:name,owner,color:flagColors[owner]})),
-    reset(){current=null;for(const flag of flags.values()) Object.assign(flag,{owner:'neutral',revision:0,changed:-Infinity});},
+    signals:()=>[...flags.values()].map(({id,x,z,name,owner})=>({kind:'territory-flag',x,z,label:name,owner,strategic:id===objective?.id,color:flagColors[owner]})),
+    reset(){current=objective=null;for(const flag of flags.values()) Object.assign(flag,{owner:'neutral',revision:0,changed:-Infinity});},
   };
 }
 

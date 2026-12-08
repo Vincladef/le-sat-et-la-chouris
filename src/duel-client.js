@@ -472,7 +472,7 @@ export function onlineDuel(scene){
     beginFlag(id){send({type:'flag-start',id});},
     flag(id){send({type:'flag',id});return true;},
     warp(reason){send({type:'warp',reason});},
-    report(signal){if(signal.source==='player') send({type:'noise',kind:signal.kind,range:signal.range,continuous:signal.continuous,fake:signal.fake,at:[signal.x,signal.y,signal.z]});},
+    report(signal){if(signal.source==='player'&&(signal.fake||!signal.kind.startsWith('collect-'))) send({type:'noise',kind:signal.kind,range:signal.range,continuous:signal.continuous,fake:signal.fake,scripted:signal.scripted,at:[signal.x,signal.y,signal.z]});},
     capture(){return ghost&&send({type:'capture',seen});},
     step(now){
       render(now);
