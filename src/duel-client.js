@@ -371,7 +371,11 @@ export function onlineDuel(scene){
     socketUrl.protocol=endpoint.protocol==='https:'?'wss:':'ws:';
     const current=openDuelSocket(socketUrl);
     socket=current;
-    handshakeTimer=setTimeout(()=>{if(socket===current&&!online) current.close();},17_000);
+    handshakeTimer=setTimeout(()=>{
+      if(socket!==current||online) return;
+      if(current.abort) current.abort(4000,'handshake-timeout');
+      else current.close(4000,'handshake-timeout');
+    },17_000);
     current.addEventListener('open',()=>{
       if(socket!==current) return;
       send({type:'hello',version:duelVersion,nickname:nickname.value,...intent});
@@ -500,7 +504,11 @@ export function onlineDuel(scene){
       }else if(now-lastHall>4800){lastHall=now;refreshHall();}
     }
     if(!online) return;
-    if(now-lastPong>15000){socket.close(4000,'heartbeat-timeout');return;}
+    if(now-lastPong>15000){
+      if(socket.abort) socket.abort(4000,'heartbeat-timeout');
+      else socket.close(4000,'heartbeat-timeout');
+      return;
+    }
     let needsSync=false;
     for(const [id,claim] of claims){
       if(now<claim.deadline) continue;

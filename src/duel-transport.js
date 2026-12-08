@@ -73,6 +73,7 @@ export function openDuelSocket(url){
     send(payload,urgent){worker.postMessage({type:'send',payload,urgent});},
     sample(payload){worker.postMessage({type:'pose',payload});},
     joined(){worker.postMessage({type:'joined'});},
+    abort(code,reason){closed(code,reason);},
     close(code,reason){
       if(state>=WebSocket.CLOSING) return;
       state=WebSocket.CLOSING;
