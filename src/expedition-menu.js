@@ -1,5 +1,5 @@
 import { branches, byId, catalog, chestTypes, typeNames } from './catalog.js';
-import { formatGold, fragmentCashValue, fragmentValue, voucherExchange } from './economy.js';
+import { formatGold, fragmentCashValue, fragmentValue, testGoldAmount, voucherExchange } from './economy.js';
 import { renderBar } from './field-hud.js';
 import { icon } from './game-art.js';
 import { powerCatalog } from './power-catalog.js';
@@ -27,7 +27,10 @@ export function expeditionMenu(map,getSession,actions) {
     if(show) detail.querySelector('.catalog-back').focus();
     return show;
   },purchaseSkill);
-  if(actions.testGold) $('#testing-gold').hidden=false;
+  if(actions.testGold){
+    $('#testing-gold').hidden=false;
+    $('#test-gold').textContent='+'+formatGold(testGoldAmount)+' or';
+  }
 
   function showDetails(id=null) {
     inspected=id;

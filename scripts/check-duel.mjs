@@ -93,8 +93,8 @@ async function capture(clients,lobby,slot,expected,final=false){
   return points.at;
 }
 try{
-  assert.deepEqual([0,1,2,3,4,5,6,7,8,16].map(flagIncome),[0,20,35,45,50,53,55,57,58,58]);
-  assert.deepEqual(Object.values(coinValues),[.25,1.5,10]);
+  assert.deepEqual([0,1,2,3,4,5,6,7,8,16].map(flagIncome),[0,80,140,180,200,212,220,228,232,232]);
+  assert.deepEqual(Object.values(coinValues),[1,6,40]);
   assert.equal(soundPerception({x:0,y:0,z:0},{x:69.5,y:0,z:0,kind:'walk'}),null);
   const extended=soundPerception({x:0,y:0,z:0},{x:80,y:0,z:0,kind:'walk'},2.5);
   assert.equal(extended.precision,'bearing');
@@ -158,9 +158,9 @@ try{
   clock=lobby.starts+roundMs+10;
   first.send('ping',{echo:clock});
   const payment=await first.wait('economy',event=>event.receipt?.type==='territory');
-  assert.equal(payment.receipt.value,35);
-  assert.equal(payment.receipt.bonus,15);
-  assert.equal(payment.wallet.gold,opening.filter(item=>item.kind==='coin').reduce((total,item)=>total+item.value,0)+35);
+  assert.equal(payment.receipt.value,140);
+  assert.equal(payment.receipt.bonus,60);
+  assert.equal(payment.wallet.gold,opening.filter(item=>item.kind==='coin').reduce((total,item)=>total+item.value,0)+140);
   clock+=200;
   first.send('buy',{id:'sound'});
   const bought=await first.wait('economy',result=>result.receipt?.type==='purchase');
@@ -188,8 +188,9 @@ try{
   await second.wait('pong');
   first.send('duel-report');
   let {report}=await first.wait('duel-report');
-  assert.equal(report.income.territory,20);
-  assert.equal(report.income.strategic,15);
+  assert.equal(report.income.territory,80);
+  assert.equal(report.income.strategic,60);
+  assert.equal(report.smallCoinGold,1);
   assert.equal(report.pickups,opening.filter(item=>item.kind==='coin').length);
   assert.equal(report.decisions['drapeau pris'],1);
   assert.equal(report.decisions.pickup,undefined);
@@ -229,7 +230,7 @@ try{
   assert.equal(report.captures.length,3);
   assert.ok(report.captures.every(capture=>capture.owned.includes('sound')));
   assert.equal(report.winner,0);
-  assert.equal(report.income.territory,(firstHunt+2)*20);
+  assert.equal(report.income.territory,(firstHunt+2)*80);
   assert.equal(report.income.strategic,strategicBonuses(lobby.seed,0,firstHunt+2,id=>id===flag.id));
 
   const sudden=await room('sudden');

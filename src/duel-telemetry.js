@@ -1,3 +1,4 @@
+import { coinValues } from './economy.js';
 import { sites } from './regions.js';
 import { initialHunter, roundMs } from './duel-rules.js';
 
@@ -52,7 +53,7 @@ export function reportDuel(row,slot,now){
   const seconds=Math.max(0,Math.round(((telemetry.endedAt??now)-row.starts)/1000));
   const {income,purchases,choices,fragments}=match.wallets[slot].stats;
   const stats=telemetry.players[slot];
-  return {matchId:row.code,mode:row.mode,seconds,scores:match.scores,initialHunterSeat:initialHunter(row.seed),winner:row.winner,
+  return {matchId:row.code,mode:row.mode,smallCoinGold:coinValues.small,seconds,scores:match.scores,initialHunterSeat:initialHunter(row.seed),winner:row.winner,
     playerSeat:slot,encounters:telemetry.encounters,objectiveEncounters:telemetry.objectiveEncounters??0,cycles:Math.floor(seconds*1000/roundMs),
     income,perMinute:Object.fromEntries(Object.entries(income).map(([source,gold])=>[source,seconds?Math.round(gold*6000/seconds)/100:0])),
     firstPurchaseSeconds:Object.values(purchases)[0]?.seconds??null,

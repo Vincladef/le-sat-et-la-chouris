@@ -1,4 +1,4 @@
-import { coinValues } from './economy.js';
+import { coinValues, testGoldAmount } from './economy.js';
 import { strategicFlag, strategicReward } from './territory-rules.js';
 import { atlas } from './atlas.js';
 import { byId } from './catalog.js';
@@ -107,7 +107,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     allowPractice:()=>!onlineRound,
     testGold:()=>{
       if(onlineRound||session.state.result) return undefined;
-      session.credit(500);
+      session.credit(testGoldAmount);
       drain();
       return session.state.gold;
     },

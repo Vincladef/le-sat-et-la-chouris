@@ -192,7 +192,7 @@ export function fieldHud(movement,getSession,actions) {
         goldFrom=shownGold;goldTo=state.gold;goldAt=now;
       }
       const progress=Math.min(1,(now-goldAt)/350);
-      shownGold=Math.round(4*(goldTo+(goldFrom-goldTo)*(1-progress)**3))/4;
+      shownGold=Math.round(goldTo+(goldFrom-goldTo)*(1-progress)**3);
       const balance=formatGold(shownGold);
       if(ledger.textContent!==balance) ledger.textContent=balance;
       if(menuGold.querySelector('strong').textContent!==balance) menuGold.querySelector('strong').textContent=balance;

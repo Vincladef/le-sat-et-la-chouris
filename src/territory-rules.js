@@ -3,7 +3,7 @@ import { sites } from './regions.js';
 
 export const flagCaptureTime=6;
 export const flagReach=4.2;
-export const strategicReward=15;
+export const strategicReward=60;
 const firstStrategic='fougeres';
 const tacticalIds=['charbonniers','tunnel','cimes','bergerie','carrieres','moulin','saules','combe','hautesHerbes'];
 

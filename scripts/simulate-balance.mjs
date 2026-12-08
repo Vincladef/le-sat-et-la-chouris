@@ -1,4 +1,4 @@
-import { acquire, chooseReward, fragmentCap, fragmentValue, gather, newWallet, quote, settleTerritory } from '../src/economy.js';
+import { acquire, chooseReward, fragmentCap, fragmentValue, gather, goldOfferStep, newWallet, quote, settleTerritory } from '../src/economy.js';
 import { branches, byId, catalog } from '../src/catalog.js';
 import { duelRole, duelSpawns, roundMs, worldLimit } from '../src/duel-rules.js';
 import { eligibleGround, fixedLoot, wildCell, wildLoot } from '../src/loot-layout.js';
@@ -55,7 +55,7 @@ function chestChoice(player,rewards){
   if(!plan.length||wallet.gold<quote(wallet,plan[0]).cost*.55) return rewards[0];
   const budget=plan.reduce((sum,id)=>sum+Math.floor(byId[id].cost*fragmentCap/fragmentValue),0);
   const fragments=Math.min(rewards[1].value,Math.max(0,budget-wallet.fragments))*fragmentValue;
-  const voucher=Math.max(...plan.map(id=>Math.round(byId[id].cost*(rewards[2].value-wallet.voucher))));
+  const voucher=Math.max(...plan.map(id=>goldOfferStep*Math.round(byId[id].cost*(rewards[2].value-wallet.voucher)/goldOfferStep)));
   if(fragments>rewards[0].value&&fragments>=voucher) return rewards[1];
   if(voucher>rewards[0].value&&!wallet.voucher) return rewards[2];
   return rewards[0];
@@ -115,7 +115,7 @@ function run(seed,map,styles,planIds){
       const coins=entry.coins.filter(item=>!lootTaken.has(item.id));
       if(!coins.length&&(!chest||!seekChest)) continue;
       const amount=coins.reduce((sum,item)=>sum+item.value,0);
-      const score=gap*(1+rng()*.16)-(seekChest&&chest?145:0)-amount*6;
+      const score=gap*(1+rng()*.16)-(seekChest&&chest?145:0)-amount*1.5;
       if(score>=lowest) continue;
       candidate={to:seekChest&&chest?chest:entry,coins,chest:seekChest?chest:null};
       lowest=score;
@@ -142,7 +142,7 @@ function run(seed,map,styles,planIds){
     }
     const gap=gross(players[0].wallet)-gross(players[1].wallet);
     maxIncomeGap=Math.max(Math.abs(gap),maxIncomeGap);
-    if(cycle===2&&Math.abs(gap)>=15) earlyLeader=gap>0?0:1;
+    if(cycle===2&&Math.abs(gap)>=60) earlyLeader=gap>0?0:1;
     sampled.push(gap);
   }
 

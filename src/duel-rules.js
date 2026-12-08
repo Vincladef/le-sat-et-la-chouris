@@ -1,5 +1,5 @@
 export const roundMs=180_000;
-export const duelVersion=4;
+export const duelVersion=5;
 export const modes={normal:{label:'Duel normal',captures:3},sudden:{label:'Mort subite',captures:1}};
 export const respawnProtectionMs=12_000;
 export const defaultMode='normal';

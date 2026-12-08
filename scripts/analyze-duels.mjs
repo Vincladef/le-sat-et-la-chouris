@@ -37,7 +37,9 @@ if(!paths.length){
     quietSeconds+=entry.quietSeconds??0;
     for(const [key,value] of Object.entries(entry.decisions??{})) tally(decisions,key,value);
     earned+=entry.fragments.earned;spent+=entry.fragments.spent;exchanged+=entry.fragments.exchanged;
-    for(const [key,value] of Object.entries(entry.income)) tally(income,key,value);
+    // Strategic reports published before the unit change valued a small coin at a quarter of a gold.
+    const smallCoinGold=entry.smallCoinGold??(Object.hasOwn(entry.income,'strategic')?.25:1);
+    for(const [key,value] of Object.entries(entry.income)) tally(income,key,value/smallCoinGold);
     for(const [key,value] of Object.entries(entry.choices)) tally(choices,key,value);
     for(const [key,value] of Object.entries(entry.uses)) tally(uses,key,value);
     for(const key of Object.keys(entry.purchases)) tally(purchases,key);
