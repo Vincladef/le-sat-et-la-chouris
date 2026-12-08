@@ -30,7 +30,7 @@ const safeCause=error=>error.code??(error.message?.includes('timeout')?'timeout'
 const logError=(operation,error)=>console.error(JSON.stringify({event:'duel-db-error',operation,cause:safeCause(error)}));
 
 export function roomStore({connectionString,version}){
-  let schemaReady, flushing, retryAt=0, delay=800, creating=0;
+  let schemaReady, flushing, creating=0;
   const records=new Map(), dirty=new Set(), loading=new Map();
   const diagnostics={available:connectionString?null:true,errors:0,writeTimeouts:0,lastWrite:null};
   const pool=connectionString?new pg.Pool({connectionString,max:4,connectionTimeoutMillis:2400,
@@ -62,7 +62,7 @@ export function roomStore({connectionString,version}){
 
   function retain(record){
     if(records.size>=maxRooms) throw Error('room-capacity');
-    records.set(record.code,{record,touched:Date.now()});
+    records.set(record.code,{record,touched:Date.now(),retryAt:0,delay:800});
     return record;
   }
 
@@ -89,13 +89,19 @@ export function roomStore({connectionString,version}){
   }
 
   async function create(record){
-    if(records.size>=maxRooms) throw Error('room-capacity');
-    if(pool){
-      await initialize();
-      await query('create','INSERT INTO duel_rooms(code,host,seed,title,is_public,lobby_version,mode,match) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-        [record.code,record.host,record.seed,record.title,record.is_public,version,record.mode,record.match]);
+    if(records.size+creating>=maxRooms) throw Error('room-capacity');
+    if(creating>=maxPendingCreates) throw Error('room-create-capacity');
+    creating++;
+    try{
+      if(pool){
+        await initialize();
+        await query('create','INSERT INTO duel_rooms(code,host,seed,title,is_public,lobby_version,mode,match) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+          [record.code,record.host,record.seed,record.title,record.is_public,version,record.mode,record.match]);
+      }
+      return retain(record);
+    }finally{
+      creating--;
     }
-    return retain(record);
   }
 
   function update(code,change){
@@ -107,11 +113,16 @@ export function roomStore({connectionString,version}){
     return entry.record;
   }
 
-  async function checkpoints(){
+  async function checkpoints(force){
+    const deadline=Date.now()+(force?9500:950);
     for(const code of [...dirty]){
+      if(Date.now()>deadline) return;
       const entry=records.get(code);
+      if(!force&&entry.retryAt>Date.now()) continue;
+      dirty.delete(code);
+      dirty.add(code);
       const revision=entry.record.lobby_revision;
-      const values=fields.map(field=>entry.record[field]);
+      const values=fields.map(field=>field==='match'||field==='flags'?JSON.stringify(entry.record[field]):entry.record[field]);
       try{
         const result=await query('checkpoint',checkpointSql,[code,version,...values]);
         if(!result.rowCount){
@@ -122,21 +133,20 @@ export function roomStore({connectionString,version}){
           }
         }
         diagnostics.lastWrite=Date.now();
-        delay=800;
-        retryAt=0;
+        entry.delay=800;
+        entry.retryAt=0;
         if(entry.record.lobby_revision===revision) dirty.delete(code);
       }catch{
-        retryAt=Date.now()+delay;
-        delay=Math.min(15_000,delay*2);
-        return;
+        entry.retryAt=Date.now()+entry.delay;
+        entry.delay=Math.min(15_000,entry.delay*2);
       }
     }
   }
 
   function flush(force=false){
     if(flushing) return flushing;
-    if(!pool||!dirty.size||!force&&Date.now()<retryAt) return Promise.resolve();
-    flushing=checkpoints().finally(()=>{flushing=null;});
+    if(!pool||!dirty.size) return Promise.resolve();
+    flushing=checkpoints(force).finally(()=>{flushing=null;});
     return flushing;
   }
 
@@ -149,6 +159,14 @@ export function roomStore({connectionString,version}){
 
   return {initialize,get,create,update,flush,
     list:()=>[...records.values()].map(({record})=>record),
-    status:()=>({...diagnostics,queued:dirty.size,resident:records.size}),
-    async close(){clearInterval(clock);await flush(true);await pool?.end();}};
+    status(){
+      const retries=[...dirty].filter(code=>records.get(code).retryAt>0).length;
+      return {...diagnostics,available:retries?false:diagnostics.available,queued:dirty.size,retries,resident:records.size};
+    },
+    async close(){
+      clearInterval(clock);
+      await flushing;
+      await flush(true);
+      await pool?.end();
+    }};
 }
