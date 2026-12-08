@@ -750,10 +750,24 @@ server.on('upgrade',(request,socket,head)=>{
 });
 ws.on('connection',socket=>{
   connections.opened++;
+  const openedAt=performance.now();
+  let lastMessageAt=openedAt;
+  let closeCause;
   socket.alive=true;
   const heartbeat=setInterval(()=>{
     if(socket.readyState!==1) return;
-    if(!socket.alive){connections.timeout++;log('duel-native-timeout',{room:socket.room?.record.code,slot:socket.slot});socket.terminate();return;}
+    if(performance.now()-lastMessageAt>24_000){
+      connections.timeout++;
+      closeCause='application-heartbeat-timeout';
+      socket.close(4000,closeCause);
+      return;
+    }
+    if(!socket.alive){
+      connections.timeout++;
+      closeCause='websocket-heartbeat-timeout';
+      socket.terminate();
+      return;
+    }
     socket.alive=false;
     socket.ping(String(Date.now()));
   },12000);
@@ -765,16 +779,25 @@ ws.on('connection',socket=>{
     socket.jitter=socket.rtt===undefined?0:(socket.jitter??0)*.8+Math.abs(sample-socket.rtt)*.2;
     socket.rtt=socket.rtt===undefined?sample:socket.rtt*.75+sample*.25;
   });
-  const timeout=setTimeout(()=>{if(!socket.room) socket.close(1008);},20_000);
+  const timeout=setTimeout(()=>{
+    if(socket.room) return;
+    closeCause='join-timeout';
+    socket.close(1008,closeCause);
+  },20_000);
   timeout.unref?.();
   let budget=0, window=Date.now();
   socket.on('error',error=>log('duel-socket-error',{room:socket.room?.record.code,slot:socket.slot,cause:error.code??error.name}));
   socket.on('message',buffer=>{
     const now=Date.now();
     if(now-window>=1000){window=now;budget=0;}
-    if(++budget>85){socket.close(1008);return;}
+    if(++budget>85){
+      closeCause='too-many-messages';
+      socket.close(1008,closeCause);
+      return;
+    }
     let input;
     try{input=JSON.parse(buffer.toString());}catch{return;}
+    lastMessageAt=performance.now();
     message(socket,input).catch(errorValue=>{
       const lookup=['connection','timeout','terminated','disconnect','network'].find(word=>errorValue.message?.toLowerCase().includes(word));
       console.error('Duel error',String(input?.type??'unknown').replace(/[^a-z-]/g,'').slice(0,32),errorValue.code??errorValue.name,lookup??'operation');
@@ -786,7 +809,9 @@ ws.on('connection',socket=>{
   socket.on('close',code=>{
     clearInterval(heartbeat);clearTimeout(timeout);
     connections.closed++;
-    log('duel-close',{room:socket.room?.record.code,slot:socket.slot,code,rtt:Math.round(socket.rtt??0),jitter:Math.round(socket.jitter??0)});
+    const now=performance.now();
+    log('duel-close',{room:socket.room?.record.code,slot:socket.slot,code,cause:closeCause,
+      duration:Math.round(now-openedAt),lastMessageAge:Math.round(now-lastMessageAt),rtt:Math.round(socket.rtt??0),jitter:Math.round(socket.jitter??0)});
     const room=socket.room;
     if(!room||!room.sockets.delete(socket)) return;
     if(!draining) depart(socket).catch(error=>log('duel-depart-error',{cause:error.code??error.name}));
