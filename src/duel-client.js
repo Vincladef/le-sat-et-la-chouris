@@ -27,9 +27,15 @@ export function onlineDuel(scene){
   appearance.root.visible=rock.visible=false;
   let game, socket, room, intent, slot, timer, reconnectDelay=600, manual=false, online=false, pending=false;
   let lastPose=-Infinity, lastPing=-Infinity, offset=null, rtt=0, ghost=null, seen=null;
-  let connectedAt=0, lastPong=0, handshakeTimer, walletAction=null, nextRequest=0;
+  let lastPong=0, handshakeTimer, walletAction=null, nextRequest=0;
   let autoEnter=false, lastHall=-Infinity, listKey='', hallPending=false, invitedCode=null;
   let jitter=0, lastSampleTime=0, lastArrival=0, snapshots=[];
+  const endpoint=new URL('/api/duel',__DUEL_SERVER_URL__||location.origin);
+  const details=document.querySelector('#network-details');
+  details.checked=localStorage.getItem('duel-network-details')==='1';
+  details.addEventListener('change',()=>localStorage.setItem('duel-network-details',details.checked?'1':'0'));
+  let diagnostics={closed:0,corrections:0,code:null,checkpoint:null};
+  let renderAt=null;
   const claims=new Map(), remoteDoubles=new Map(), remoteNetworks=new Map();
   const effectTimes=new Map();
   let trackPose=null, trackedAt=0, reportedDoubles=false;
@@ -75,7 +81,7 @@ export function onlineDuel(scene){
     if(!player?.started||room.winner!==null) return false;
     const bits=Number(player.crawling)+2*Number(player.hidden)+4*Number(player.disguised)+8*Number(player.grounded)+16*Number(player.flying);
     if(!send({type:'pose',pose:[player.x,player.y,player.z,player.yaw,player.speed,bits]})) return false;
-    lastPose=now;
+    lastPose=lastPose===-Infinity||now-lastPose>poseIntervalMs*2?now:lastPose+poseIntervalMs;
     return true;
   }
 
@@ -127,7 +133,7 @@ export function onlineDuel(scene){
     if(hallPending||room||!supported) return;
     hallPending=true;
     try{
-      const response=await fetch('/api/duel?hall=1',{cache:'no-store'});
+      const response=await fetch(new URL('?hall=1',endpoint),{cache:'no-store'});
       const {rooms}=await response.json();
       if(room) return;
       if(!response.ok||!Array.isArray(rooms)) throw Error('Hall indisponible');
@@ -157,7 +163,7 @@ export function onlineDuel(scene){
 
   async function previewInvitation(code){
     try{
-      const response=await fetch('/api/duel?invite='+encodeURIComponent(code),{cache:'no-store'});
+      const response=await fetch(new URL('?invite='+encodeURIComponent(code),endpoint),{cache:'no-store'});
       const entry=await response.json();
       if(room) return;
       if(!response.ok) throw Error(entry.error??'service');
@@ -227,8 +233,8 @@ export function onlineDuel(scene){
         clearTimeout(handshakeTimer);
         const first=room?.code!==message.code;
         const lastRespawn=room?.respawnAt??0;
-        room=message;slot=message.slot;online=true;lastPong=connectedAt=performance.now();reconnectDelay=600;connecting(false);
-        if(first){autoEnter=false;reportedDoubles=false;trackPose=null;remoteNetworks.clear();drawDoubles([]);}
+        room=message;slot=message.slot;online=true;lastPong=performance.now();lastPose=-Infinity;reconnectDelay=600;connecting(false);
+        if(first){autoEnter=false;reportedDoubles=false;trackPose=null;renderAt=null;lastArrival=0;snapshots=[];remoteNetworks.clear();drawDoubles([]);}
         if(offset===null) offset=message.now-Date.now();
         sessionStorage.setItem('duel-token-'+message.code,message.token);
         historyCode(room.code);
@@ -242,7 +248,7 @@ export function onlineDuel(scene){
         remoteNetworks.clear();
         for(const device of networks) if(device.owner!==slot) remoteNetworks.set(device.id,device);
         game?.restoreDuelWorld(networks,(room.illusions??[]).map(deviceData),slot);
-        if(!first&&message.own) game?.repositionOnReconnect(message.own);
+        if(!first&&message.recovered&&message.own) game?.repositionOnReconnect(message.own);
         for(const id of room.loot??[]) game?.removeDuelLoot(id);
         for(const flag of Object.values(room.flags??{})) game?.receiveDuelFlag(flag.id,flag.owner===slot,flag.revision);
         if(room.winner!==null) game?.finishDuel(room.winner===slot);
@@ -255,14 +261,14 @@ export function onlineDuel(scene){
       case 'pose':{
         if(message.at<=(snapshots.at(-1)?.at??0)) return;
         const now=performance.now();
-        if(lastArrival){
+        if(lastArrival&&now-lastArrival<1800){
           const deviation=Math.abs(now-lastArrival-(message.at-lastSampleTime));
           jitter=.88*jitter+.12*Math.min(deviation,140);
         }
         lastArrival=now;lastSampleTime=message.at;
         remoteTrace(message);
         snapshots.push(message);
-        if(snapshots.length>24) snapshots.shift();
+        if(snapshots.length>36) snapshots.shift();
         break;
       }
       case 'noise':game?.receiveOpponentNoise(message);break;
@@ -306,6 +312,7 @@ export function onlineDuel(scene){
         game?.walletDenied(message.reason??'service');
         break;
       case 'pose-resync':
+        diagnostics.corrections++;
         game?.repositionOnReconnect(message.position,true);
         lastPose=-Infinity;
         break;
@@ -313,7 +320,7 @@ export function onlineDuel(scene){
       case 'score':
         if(!room||message.at<=room.respawnAt) break;
         Object.assign(room,{scores:message.scores,respawnAt:message.at,winner:message.winner});
-        ghost=null;snapshots=[];lastArrival=0;
+        ghost=null;snapshots=[];lastArrival=0;renderAt=null;
         game?.scoreDuel(message,slot);
         updateLobby();
         break;
@@ -323,11 +330,12 @@ export function onlineDuel(scene){
         game?.finishDuel(message.winner===slot);
         break;
       case 'peer-left':
-        lastArrival=0;ghost=null;snapshots=[];drawDoubles([]);
+        drawDoubles([]);
         notify('Adversaire déconnecté');
         break;
       case 'pong': {
         lastPong=performance.now();
+        diagnostics.checkpoint=message.checkpoint??null;
         if(typeof message.echo!=='number') return;
         const now=Date.now(), next=Math.min(1000,Math.max(0,now-message.echo));
         rtt=rtt?.75*rtt+.25*next:next;
@@ -354,9 +362,9 @@ export function onlineDuel(scene){
     intent=request;
     if(!supported){show('Ouvre la version en ligne pour jouer en duel.');return;}
     if(!room) connecting(true);
-    const endpoint=new URL('/api/duel',location.href);
-    endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
-    const current=new WebSocket(endpoint);
+    const socketUrl=new URL(endpoint);
+    socketUrl.protocol=endpoint.protocol==='https:'?'wss:':'ws:';
+    const current=new WebSocket(socketUrl);
     socket=current;
     handshakeTimer=setTimeout(()=>{if(socket===current&&!online) current.close();},17_000);
     current.addEventListener('open',()=>{
@@ -371,7 +379,7 @@ export function onlineDuel(scene){
       if(socket!==current||manual) return;
       clearTimeout(handshakeTimer);
       connecting(false);
-      online=false;ghost=null;snapshots=[];lastArrival=0;trackPose=null;drawDoubles([]);
+      online=false;diagnostics.closed++;diagnostics.code=event.code;trackPose=null;drawDoubles([]);
       cancelRequests();
       if(event.code===4001){updateLobby();show('Partie reprise dans un autre onglet.');return;}
       if(room){
@@ -421,8 +429,11 @@ export function onlineDuel(scene){
     if(serverNow()>=room.starts) game?.enterDuel();
   });
   function render(now){
-    const fresh=lastArrival&&now-lastArrival<650;
-    const time=serverNow()-Math.min(190,Math.max(82,65+rtt*.43+jitter*1.8));
+    const age=lastArrival?now-lastArrival:Infinity;
+    const fresh=age<1050;
+    const held=age<10000;
+    const candidate=serverNow()-Math.min(245,Math.max(80,60+rtt*.45+jitter*2.4));
+    const time=renderAt=Math.max(renderAt??candidate,candidate);
     while(snapshots.length>2&&snapshots[1].at<time-65) snapshots.shift();
     const next=snapshots.findIndex(pose=>pose.at>=time);
     const newest=snapshots.at(-1);
@@ -431,14 +442,14 @@ export function onlineDuel(scene){
     else if(next>0) at=interpolatePose(snapshots[next-1],snapshots[next],time);
     else if(newest){
       const previous=snapshots.at(-2);
-      const extra=Math.max(0,Math.min(time-newest.at,65));
+      const extra=Math.max(0,Math.min(time-newest.at,100));
       const delta=previous?newest.at-previous.at:0;
       const scale=delta>0&&delta<250&&previous.warp===newest.warp?extra/delta:0;
       at={...newest,x:newest.x+(newest.x-(previous?.x??newest.x))*scale,
         y:newest.y+(newest.y-(previous?.y??newest.y))*scale,z:newest.z+(newest.z-(previous?.z??newest.z))*scale};
     }
-    ghost=fresh?at:null;
-    seen=ghost?.at??null;
+    ghost=held?at:null;
+    seen=fresh?ghost?.at??null:null;
     const timeNow=Date.now();
     for(const [id,device] of remoteNetworks) if(device.expire<secondsAt(serverNow())) remoteNetworks.delete(id);
     for(const [id,entry] of remoteDoubles){
@@ -463,13 +474,47 @@ export function onlineDuel(scene){
     nameplate.update(room?.names?.[1-slot],head&&game.canSeeDuelTag(head)?head:null);
     if(room&&local?.started){
       indicator.hidden=false;
-      const text=!online?'Reconnexion au duel…':fresh?'Duel · '+Math.round(rtt)+' ms':'En attente de l’adversaire…';
+      const summary=!online?'Reconnexion au duel…':fresh?'Duel · '+Math.round(rtt)+' ms':held?'Synchronisation de l’adversaire…':'En attente de l’adversaire…';
+      const text=details.checked?summary+' · gigue '+Math.round(jitter)+' ms'+
+        (Number.isFinite(age)?' · pose '+Math.round(age)+' ms':'')+' · resync '+diagnostics.corrections+
+        (diagnostics.code?' · WS '+diagnostics.code:'')+(diagnostics.checkpoint>0?' · sauvegarde en attente':''):summary;
       if(indicator.textContent!==text) indicator.textContent=text;
     }
+  }
+  function networkTick(){
+    const now=performance.now();
+    if(document.body.classList.contains('lobby-open')){
+      if(room){
+        if(room.starts&&room.winner===null){
+          const begun=serverNow()>=room.starts;
+          if(autoEnter&&begun&&online&&room.joined&&room.ready.every(Boolean)){
+            autoEnter=false;
+            game?.enterDuel(false);
+          }else if(!begun||autoEnter) updateLobby();
+        }
+      }else if(now-lastHall>4800){lastHall=now;refreshHall();}
+    }
+    if(!online) return;
+    if(now-lastPong>15000){socket.close(4000,'heartbeat-timeout');return;}
+    let needsSync=false;
+    for(const [id,claim] of claims){
+      if(now<claim.deadline) continue;
+      settleClaim(id,false,'sync');
+      needsSync=true;
+    }
+    if(walletAction&&now>=walletAction.deadline){
+      walletAction=null;
+      game?.walletDenied('timeout');
+      needsSync=true;
+    }
+    if(needsSync) send({type:'wallet-sync'});
+    if(now-lastPing>1000){lastPing=now;send({type:'ping',echo:Date.now()});}
+    sendPose(now);
   }
   return {
     attach(value){
       game=value;
+      setInterval(networkTick,20);
       refreshHall();
       if(!stored) return;
       const code=stored.toUpperCase();
@@ -482,7 +527,7 @@ export function onlineDuel(scene){
     secondsAt,
     seconds:()=>room?.starts?(serverNow()-room.starts)/1000:0,
     role:()=>room?.starts?duelRole(slot,serverNow(),room.starts,room.initialHunter):'chouris',
-    position:()=>ghost,
+    position:()=>lastArrival&&performance.now()-lastArrival<1600?ghost:null,
     illusions:()=>[...remoteDoubles.values()],
     snares:()=>[...remoteNetworks.values()],
     hit(kind,data){
@@ -520,43 +565,7 @@ export function onlineDuel(scene){
     flag(id){send({type:'flag',id});return true;},
     warp(reason){send({type:'warp',reason});},
     report(signal){if(signal.source==='player'&&(signal.fake||!signal.kind.startsWith('collect-'))) send({type:'noise',kind:signal.kind,range:signal.range,continuous:signal.continuous,fake:signal.fake,scripted:signal.scripted,at:[signal.x,signal.y,signal.z]});},
-    capture(){return ghost&&send({type:'capture',seen});},
-    step(now){
-      render(now);
-      if(document.body.classList.contains('lobby-open')){
-        if(room){
-          if(room.starts&&room.winner===null){
-            const begun=serverNow()>=room.starts;
-            if(autoEnter&&begun&&online&&room.joined&&room.ready.every(Boolean)){
-              autoEnter=false;
-              game?.enterDuel(false);
-            }else if(!begun||autoEnter) updateLobby();
-          }
-        }else if(now-lastHall>4800){lastHall=now;refreshHall();}
-      }
-      if(!online) return;
-      if(now-lastPong>8000){socket.close();return;}
-      let needsSync=false;
-      for(const [id,claim] of claims){
-        if(now<claim.deadline) continue;
-        settleClaim(id,false,'sync');
-        needsSync=true;
-      }
-      if(walletAction&&now>=walletAction.deadline){
-        walletAction=null;
-        game?.walletDenied('timeout');
-        needsSync=true;
-      }
-      if(needsSync) send({type:'wallet-sync'});
-      // Renew before the hosting platform's connection limit, staggered by seat.
-      if(room?.winner===null&&room.starts&&serverNow()>=room.starts&&now-connectedAt>257_000+slot*13_000){
-        online=false;
-        cancelRequests();
-        connect({action:'resume',code:room.code,token:tokenFor(room.code)});
-        return;
-      }
-      if(now-lastPing>1000){lastPing=now;send({type:'ping',echo:Date.now()});}
-      sendPose(now);
-    },
+    capture(){return ghost&&seen!==null&&send({type:'capture',seen});},
+    step:render,
   };
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
-import server from '../api/duel.js';
+import server from '../server/duel.js';
 import { byId } from '../src/catalog.js';
 import { duelRole, duelSpawns, duelVersion, respawnPoint, respawnProtectionMs, roundMs } from '../src/duel-rules.js';
 import { allowsFlagDefense, strategicBonuses, strategicFlag } from '../src/territory-rules.js';
@@ -127,7 +127,7 @@ try{
   const opening=fixedLoot(lobby.seed).filter(item=>item.opening&&Math.hypot(item.x-first.point.x,item.z-first.point.z)<65);
   const chest=opening.find(item=>item.kind==='chest');
   await travel(first,second,chest);
-  clock+=400;
+  clock+=700;
   first.send('loot',{id:chest.id,choice:1});
   await first.wait('loot-denied',event=>event.reason==='sync');
   await pose(first,second,first.point);

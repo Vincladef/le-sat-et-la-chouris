@@ -9,6 +9,7 @@ const js = await build({
   minify: true,
   legalComments: 'inline',
   write: false,
+  define: { __DUEL_SERVER_URL__: JSON.stringify(process.env.DUEL_SERVER_URL??'') },
 });
 const template = await readFile('src/page.html', 'utf8');
 const css = await readFile('src/style.css', 'utf8');

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import duel from './api/duel.js';
+import duel from './server/duel.js';
 
 const port=Number(process.env.PORT)||4173;
 const host=http.createServer(async (req,res)=>{

@@ -3,7 +3,7 @@ import { soundFamily, soundPerception, soundRange } from '../src/sound-rules.js'
 import http from 'node:http';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import pg from 'pg';
+import { roomStore } from './rooms.js';
 import { regionalHeight, sites } from '../src/regions.js';
 import { captureCheck, defaultMode, duelRole, duelVersion, initialHunter, modes, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
 import { acquire, chooseReward, coinTier, exchangeFragments, gather, newWallet, quote, settleTerritory, walletView } from '../src/economy.js';
@@ -11,25 +11,6 @@ import { fixedLoot, findLoot, eligibleGround } from '../src/loot-layout.js';
 import { byId, fakeNoises } from '../src/catalog.js';
 import { newTelemetry, observeDuel, recordCapture, recordDecision, recordUse, reportDuel } from '../src/duel-telemetry.js';
 
-const schema=`CREATE TABLE IF NOT EXISTS duel_rooms (
-  code text primary key, host text not null, guest text, seed bigint not null,
-  starts bigint, winner smallint, updated timestamptz not null default now(), flags jsonb not null default '{}'::jsonb
-);
-ALTER TABLE duel_rooms
-  ADD COLUMN IF NOT EXISTS lobby_version smallint NOT NULL DEFAULT 1,
-  ADD COLUMN IF NOT EXISTS title text NOT NULL DEFAULT 'Duel des Grands Pins',
-  ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS host_link text,
-  ADD COLUMN IF NOT EXISTS guest_link text,
-  ADD COLUMN IF NOT EXISTS host_seen bigint NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS guest_seen bigint NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS host_ready boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS guest_ready boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS lobby_revision integer NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS host_name text,
-  ADD COLUMN IF NOT EXISTS guest_name text,
-  ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'normal',
-  ADD COLUMN IF NOT EXISTS match jsonb NOT NULL DEFAULT '{}'::jsonb`;
 const lobbyVersion=duelVersion, presenceMs=12_000, launchDelay=3500;
 const roomCode=/^[A-HJ-NP-Z2-9]{7}$/;
 const roomAlphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -43,15 +24,13 @@ const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const identity=()=>randomBytes(24).toString('base64url');
 const digest=text=>createHash('sha256').update(text).digest('hex');
 const codeForRoom=()=>Array.from({length:7},()=>roomAlphabet[randomInt(roomAlphabet.length)]).join('');
-const connection=process.env.DUEL_DATABASE_URL;
-const subscription=connection?new URL(connection):null;
-// LISTEN must keep one PostgreSQL session. Pooled query connections use transaction mode.
-if(subscription) subscription.hostname=subscription.hostname.replace(/-pooler(?=\.)/,'');
-const pool=connection?new pg.Pool({connectionString:connection,max:8,idleTimeoutMillis:10_000,connectionTimeoutMillis:9000,keepAlive:true,maxLifetimeSeconds:180}):null;
-const instance=identity();
-const memory=new Map(), live=new Map();
-let schemaReady, listening, relayRetryAt=0;
-pool?.on('error',()=>{});
+const rooms=roomStore({connectionString:process.env.DUEL_DATABASE_URL,version:lobbyVersion});
+const live=new Map();
+const allowedOrigins=new Set((process.env.DUEL_ALLOWED_ORIGINS??'').split(',').map(origin=>origin.trim()).filter(Boolean));
+let draining=false;
+const getRoom=rooms.get,updateRoom=rooms.update;
+const connections={opened:0,closed:0,corrections:0,rejectedPoses:0,timeout:0};
+const log=(event,detail={})=>console.info(JSON.stringify({event,...detail}));
 
 function forward(event){
   const room=live.get(event.code);
@@ -105,52 +84,7 @@ function forward(event){
   }
 }
 
-function maintainRelay(){
-  if(!pool||listening||Date.now()<relayRetryAt) return;
-  const client=new pg.Client({connectionString:subscription.href,connectionTimeoutMillis:9000,keepAlive:true});
-  const reset=()=>{
-    if(listening!==attempt) return;
-    listening=null;
-    relayRetryAt=Date.now()+1500;
-    client.end().catch(()=>{});
-  };
-  const attempt=Promise.resolve().then(async()=>{
-    await client.connect();
-    await client.query('LISTEN duel_stream');
-  }).catch(reset);
-  listening=attempt;
-  client.on('error',reset);
-  client.on('end',reset);
-  client.on('notification',({payload})=>{
-    const event=JSON.parse(payload);
-    if(event.instance!==instance) forward(event);
-  });
-}
-
-async function database(){
-  if(!pool){if(process.env.VERCEL) throw Error('Configuration Duel absente');return;}
-  schemaReady??=pool.query('SELECT '+lobbyFields.join(', ')+' FROM duel_rooms LIMIT 0')
-    .catch(error=>{
-      if(error.code==='42P01'||error.code==='42703') return pool.query(schema);
-      throw error;
-    }).catch(error=>{schemaReady=null;throw error;});
-  await schemaReady;
-}
-
-function publish(room,kind,body,from=-1){
-  const event={instance,code:room.record.code,kind,from,body};
-  forward(event);
-  const localPair=new Set([...room.sockets].filter(client=>client.readyState===1).map(client=>client.slot)).size===2;
-  if(pool&&(!localPair||['state','score','result','flag','peer-left','loot-taken','economy','network','network-state','illusions','illusion-inspected'].includes(kind))){
-    pool.query('SELECT pg_notify($1,$2)',['duel_stream',JSON.stringify(event)]).catch(()=>{});
-  }
-}
-
-async function getRoom(code){
-  if(!pool) return memory.get(code);
-  const r=await pool.query("SELECT * FROM duel_rooms WHERE code=$1 AND lobby_version=$2 AND updated>now()-interval '6 hours'",[code,lobbyVersion]);
-  return r.rows[0];
-}
+function publish(room,kind,body,from=-1){forward({code:room.record.code,kind,body,from});}
 
 const seat=slot=>slot===0?'host':'guest';
 const fresh=(room,slot,now=Date.now())=>!!room[seat(slot)+'_link']&&now-Number(room[seat(slot)+'_seen'])<presenceMs;
@@ -171,38 +105,7 @@ async function newRoom(auth,msg){
     match:{wallets:[newWallet(),newWallet()],scores:[0,0],claims:{},respawnAt:0,telemetry:newTelemetry()},
     title:roomTitle(msg.title),is_public:msg.public===true,lobby_revision:0,
     host_name:null,guest_name:null,host_link:null,guest_link:null,host_seen:0,guest_seen:0,host_ready:false,guest_ready:false};
-  if(pool){
-    if(randomInt(32)===0) await pool.query("DELETE FROM duel_rooms WHERE updated<now()-interval '6 hours'");
-    await pool.query('INSERT INTO duel_rooms(code,host,seed,title,is_public,lobby_version,mode,match) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-      [record.code,auth,record.seed,record.title,record.is_public,lobbyVersion,record.mode,record.match]);
-  }else memory.set(record.code,record);
-  return record;
-}
-
-const lobbyFields=['guest','starts','host_link','guest_link','host_seen','guest_seen','host_ready','guest_ready','host_name','guest_name','lobby_revision','winner','flags','match'];
-const lobbyUpdate=lobbyFields.map((name,index)=>name+'=$'+(index+2)).join(', ');
-
-// Seat assignment and readiness must share a row lock across Vercel instances.
-async function updateRoom(code,change){
-  if(!pool){
-    const row=memory.get(code);
-    if(!row||!change(row)) return null;
-    row.lobby_revision++;
-    return row;
-  }
-  const client=await pool.connect();
-  try{
-    await client.query('BEGIN');
-    const {rows}=await client.query('SELECT * FROM duel_rooms WHERE code=$1 AND lobby_version=$2 FOR UPDATE',[code,lobbyVersion]);
-    const row=rows[0];
-    if(!row||!change(row)){await client.query('ROLLBACK');return null;}
-    row.lobby_revision++;
-    await client.query('UPDATE duel_rooms SET '+lobbyUpdate+',updated=now() WHERE code=$1',[code,...lobbyFields.map(field=>row[field])]);
-    await client.query('COMMIT');
-    return row;
-  }catch(errorValue){
-    await client.query('ROLLBACK').catch(()=>{});throw errorValue;
-  }finally{client.release();}
+  return rooms.create(record);
 }
 
 function publicState(record){
@@ -220,12 +123,10 @@ function listing(record,now=Date.now()){
   return {code:record.code,title:record.title,mode:record.mode,players,playing,joinable:!record.starts&&fresh(record,0,now)&&!fresh(record,1,now)&&record.winner===null};
 }
 
-async function hall(){
-  await database(false);
+function hall(){
   const now=Date.now();
-  const records=pool?(await pool.query('SELECT * FROM duel_rooms WHERE lobby_version=$1 AND is_public AND winner IS NULL AND host_seen>$2 ORDER BY starts IS NULL DESC, updated DESC LIMIT 20',[lobbyVersion,now-presenceMs])).rows:
-    [...memory.values()].filter(room=>room.is_public&&room.winner===null&&fresh(room,0,now)).reverse().slice(0,20);
-  return records.map(row=>listing(row,now));
+  return rooms.list().filter(room=>room.is_public&&room.winner===null&&fresh(room,0,now))
+    .sort((a,b)=>Number(!!a.starts)-Number(!!b.starts)||b.host_seen-a.host_seen).slice(0,20).map(row=>listing(row,now));
 }
 
 function resetCountdown(row,now){
@@ -245,6 +146,8 @@ async function lobbySignal(socket,ready){
       for(const registry of [room.networks,room.illusions]) for(const [id,entry] of registry) if(entry.expires<=now) registry.delete(id);
       const poses=room.histories.map(history=>history.at(-1)).map(pose=>pose&&now-pose.at<400?pose:null);
       observeDuel(row.match.telemetry,slot,poses,elapsed(row,now));
+      row.match.resumePoses??=[null,null];
+      if(poses[slot]) row.match.resumePoses[slot]=poses[slot];
     }
     // Once a countdown has finished, the round clock can no longer be changed.
     if(!row.starts||now<Number(row.starts)){
@@ -295,8 +198,6 @@ async function enter(socket,msg){
   if(socket.room||socket.joining) return;
   socket.joining=true;
   try{
-    await database();
-    maintainRelay();
     if(socket.readyState!==1) return;
     if(msg.version!==lobbyVersion){error(socket,'reload');return;}
     const token=typeof msg.token==='string'&&/^[\w-]{32}$/.test(msg.token)?msg.token:identity();
@@ -336,6 +237,7 @@ async function enter(socket,msg){
     Object.assign(socket,{room,slot,link,lastPresence:Date.now(),lastPresenceAction:0,lastNoise:0,lastCast:new Map(),lastPose:0,lastTry:0,lastWarp:new Map(),respawnTotal:room.total,warp:1+room.total*1000,lastEconomyAction:0,walletRevision:record.match.wallets[slot].revision,owned:new Set(record.match.wallets[slot].owned),lastNetwork:-Infinity,lastDoubleReport:0});
     if(socket.readyState!==1){await depart(socket);return;}
     room.sockets.add(socket);
+    log('duel-join',{room:record.code,slot,action:msg.action});
     const storedWorld=worldState(record.match);
     const now=Date.now();
     room.networks=new Map(Object.values(storedWorld.networks).filter(entry=>entry.expires>now).map(entry=>[entry.id,entry]));
@@ -344,11 +246,13 @@ async function enter(socket,msg){
     socket.lastNetwork=storedWorld.casts[slot].installation??-Infinity;
     socket.hearingUntil=Number(record.starts)+((record.match.telemetry.players[slot].lastUses.hearing??-Infinity)+byId.hearing.duration)*1000;
     const saved=record.match.telemetry.players[slot].position;
-    socket.savedPose=saved&&{x:saved[0],z:saved[1],yaw:saved[2]};
+    const previous=room.histories[slot].at(-1);
+    socket.savedPose=record.match.resumePoses?.[slot]??(saved&&{x:saved[0],z:saved[1],yaw:saved[2]});
+    if(previous) socket.warp=previous.warp;
     const claimed=Object.keys(record.match.claims);
     for(const id of claimed) room.loot.add(id);
     send(socket,{type:'ready',...state,token,slot,now:Date.now(),loot:claimed,networks:[...room.networks.values()],
-      illusions:[...room.illusions.values()],lastUses:record.match.telemetry.players[slot].lastUses,wallet:walletView(record.match.wallets[slot]),own:room.histories[slot].at(-1)??socket.savedPose});
+      illusions:[...room.illusions.values()],lastUses:record.match.telemetry.players[slot].lastUses,wallet:walletView(record.match.wallets[slot]),own:previous??socket.savedPose,recovered:!previous&&!!socket.savedPose});
     publish(room,'state',state);
   }finally{socket.joining=false;}
 }
@@ -369,10 +273,10 @@ function validPose(socket,input,now){
     const delta=Math.max(0,now-previous.at);
     const distance=Math.hypot(previous.x-x,previous.z-z);
     const vertical=Math.abs(previous.y-y);
-    if(distance>2.0+Math.min(delta,1800)*.061||vertical>2.8+Math.min(delta,1800)*.10){
+    if(distance>2.0+Math.min(delta,3600)*.061||vertical>2.8+Math.min(delta,1800)*.10){
       if(!socket.permit||socket.permit.until<now||distance>socket.permit.range) return null;
       socket.warp++;socket.permit=null;
-    }else if(delta>2000) socket.warp++;
+    }
   }
   socket.lastPose=now;
   return {x,y,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),speed:Math.max(0,Math.min(70,speed)),at:now,warp:socket.warp,
@@ -486,6 +390,8 @@ function correctRejectedPose(socket,now){
   const saved=socket.respawnTotal===room.total?socket.savedPose:null;
   const anchor=previous??saved??respawnPoint(slot,room.total);
   socket.lastCorrection=now;
+  connections.corrections++;
+  log('duel-position-correction',{room:room.record.code,slot,age:previous?now-previous.at:null});
   send(socket,{type:'pose-resync',position:{x:anchor.x,z:anchor.z}});
 }
 
@@ -496,8 +402,9 @@ async function attemptCapture(socket,seen,now){
   const reject=()=>error(socket,'capture');
   if(now-room.respawnAt<respawnProtectionMs||duelRole(slot,now,room.record.starts,initialHunter(room.record.seed))!=='sat') return reject();
   const actual=room.histories[slot].at(-1), other=room.histories[1-slot].at(-1);
-  if(!actual||!other||now-actual.at>250||now-other.at>300) return reject();
-  const rewind=Math.max(now-190,Math.min(other.at,Number.isFinite(seen)?seen:now));
+  const allowance=Math.min(285,Math.max(190,90+(socket.rtt??0)*.65+(socket.jitter??0)*2));
+  if(!actual||!other||now-actual.at>Math.max(350,allowance+75)||now-other.at>Math.max(450,allowance+110)) return reject();
+  const rewind=Math.max(now-allowance,Math.min(other.at,Number.isFinite(seen)?seen:now));
   const target=poseAt(room.histories[1-slot],rewind);
   if(!captureCheck(actual,target,regionalHeight)) return reject();
   if(Math.hypot(actual.x-other.x,actual.z-other.z)>5.4) return reject();
@@ -509,6 +416,7 @@ async function attemptCapture(socket,seen,now){
     match.scores[slot]++;
     recordCapture(match.telemetry,slot,match.wallets[slot],elapsed(record,now));
     match.respawnAt=now;
+    match.resumePoses=[null,null];
     for(const stats of match.telemetry.players) stats.position=null;
     if(match.scores[slot]>=modes[record.mode].captures){
       record.winner=slot;
@@ -698,13 +606,12 @@ async function impact(socket,msg,position,now){
 }
 
 async function message(socket,msg){
-  if(!msg||typeof msg.type!=='string') return;
+  if(draining||!msg||typeof msg.type!=='string') return;
   if(msg.type==='hello') return enter(socket,msg);
   const now=Date.now();
   const {room,slot}=socket;
   if(msg.type==='ping'){
-    send(socket,{type:'pong',echo:msg.echo,now});
-    if(room) maintainRelay();
+    send(socket,{type:'pong',echo:msg.echo,now,checkpoint:rooms.status().available===false?rooms.status().queued:0});
     if(room&&now-socket.lastPresence>3200){socket.lastPresence=now;await lobbySignal(socket);}
     return;
   }
@@ -733,12 +640,12 @@ async function message(socket,msg){
     if(pose){
       socket.rejectedSince=null;
       publish(room,'pose',pose,slot);
-    }else correctRejectedPose(socket,now);
+    }else if(now-socket.lastPose>=32){connections.rejectedPoses++;correctRejectedPose(socket,now);}
     return;
   }
   if(msg.type==='buy'||msg.type==='exchange') return manageWallet(socket,msg,now);
   const position=room.histories[slot].at(-1);
-  if(!position||now-position.at>350){
+  if(!position||now-position.at>650){
     if(msg.type==='loot') send(socket,{type:'loot-denied',id:msg.id,reason:'sync'});
     return;
   }
@@ -804,12 +711,23 @@ async function message(socket,msg){
 
 const server=http.createServer(async (request,response)=>{
   response.setHeader('content-type','application/json; charset=utf-8');
+  response.setHeader('Cache-Control','no-store');
+  const origin=request.headers.origin;
+  if(origin&&allowedOrigins.has(origin)){
+    response.setHeader('Access-Control-Allow-Origin',origin);
+    response.setHeader('Vary','Origin');
+  }
+  if(request.method!=='GET'){response.writeHead(405).end();return;}
+  if(request.url==='/health'){
+    response.writeHead(draining?503:200).end(JSON.stringify({ok:!draining,process:process.pid,
+      transport:'persistent-websocket',database:rooms.status(),connections}));
+    return;
+  }
   response.setHeader('cache-control','no-store');
   try{
     const query=new URL(request.url,'http://localhost').searchParams;
     if(query.has('hall')){response.end(JSON.stringify({rooms:await hall()}));return;}
     if(query.has('invite')){
-      await database(false);
       const code=query.get('invite').toUpperCase();
       const record=roomCode.test(code)?await getRoom(code):null;
       if(!record){response.writeHead(404).end(JSON.stringify({error:'missing'}));return;}
@@ -823,15 +741,33 @@ const server=http.createServer(async (request,response)=>{
 const ws=new WebSocketServer({noServer:true,maxPayload:1600,perMessageDeflate:false});
 server.on('upgrade',(request,socket,head)=>{
   try{
-    if(new URL(request.headers.origin).host!==request.headers.host){socket.destroy();return;}
+    const url=new URL(request.headers.origin);
+    if(draining||new URL(request.url,'http://duel.local').pathname!=='/api/duel'||
+      (allowedOrigins.size?!allowedOrigins.has(url.origin):url.host!==request.headers.host)){socket.destroy();return;}
   }catch{socket.destroy();return;}
   ws.handleUpgrade(request,socket,head,connection=>ws.emit('connection',connection));
 });
 ws.on('connection',socket=>{
+  connections.opened++;
+  socket.alive=true;
+  const heartbeat=setInterval(()=>{
+    if(socket.readyState!==1) return;
+    if(!socket.alive){connections.timeout++;log('duel-native-timeout',{room:socket.room?.record.code,slot:socket.slot});socket.terminate();return;}
+    socket.alive=false;
+    socket.ping(String(Date.now()));
+  },12000);
+  heartbeat.unref();
+  socket.on('pong',payload=>{
+    socket.alive=true;
+    const sample=Date.now()-Number(payload.toString());
+    if(!Number.isFinite(sample)||sample<0||sample>12000) return;
+    socket.jitter=socket.rtt===undefined?0:(socket.jitter??0)*.8+Math.abs(sample-socket.rtt)*.2;
+    socket.rtt=socket.rtt===undefined?sample:socket.rtt*.75+sample*.25;
+  });
   const timeout=setTimeout(()=>{if(!socket.room) socket.close(1008);},20_000);
   timeout.unref?.();
   let budget=0, window=Date.now();
-  socket.on('error',()=>{});
+  socket.on('error',error=>log('duel-socket-error',{room:socket.room?.record.code,slot:socket.slot,cause:error.code??error.name}));
   socket.on('message',buffer=>{
     const now=Date.now();
     if(now-window>=1000){window=now;budget=0;}
@@ -846,8 +782,10 @@ ws.on('connection',socket=>{
       else error(socket,'service');
     });
   });
-  socket.on('close',()=>{
-    clearTimeout(timeout);
+  socket.on('close',code=>{
+    clearInterval(heartbeat);clearTimeout(timeout);
+    connections.closed++;
+    log('duel-close',{room:socket.room?.record.code,slot:socket.slot,code,rtt:Math.round(socket.rtt??0),jitter:Math.round(socket.jitter??0)});
     const room=socket.room;
     if(!room||!room.sockets.delete(socket)) return;
     depart(socket).catch(()=>{});
@@ -857,6 +795,13 @@ ws.on('connection',socket=>{
     }
   });
 });
+
+export async function shutdown(){
+  draining=true;
+  server.close();
+  await rooms.close();
+  for(const client of ws.clients) client.close(1012,'restart');
+}
 
 export default server;
 
