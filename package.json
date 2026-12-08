@@ -7,7 +7,8 @@
     "dev": "node dev.mjs",
     "simulate:balance": "node scripts/simulate-balance.mjs",
     "check:duel": "node scripts/check-duel.mjs",
-    "analyze:duels": "node scripts/analyze-duels.mjs"
+    "analyze:duels": "node scripts/analyze-duels.mjs",
+    "check:hosted": "node --use-system-ca scripts/check-hosted-duel.mjs"
   },
   "dependencies": {
     "pg": "8.20.0",

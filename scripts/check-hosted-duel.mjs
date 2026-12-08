@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { WebSocket } from 'ws';
+import { byId } from '../src/catalog.js';
+import { duelSpawns, duelVersion, poseIntervalMs } from '../src/duel-rules.js';
+import { eligibleGround, fixedLoot, wildCell, wildLoot } from '../src/loot-layout.js';
+import { regionalHeight } from '../src/regions.js';
+
+const endpoint=new URL('/api/duel',process.env.DUEL_TEST_URL??'https://le-sat-et-la-chouris-duel.onrender.com');
+const origin=process.env.DUEL_TEST_ORIGIN??'https://le-sat-et-la-chouris.vercel.app';
+const seconds=Number(process.argv[2]??3600);
+const transport=new URL(endpoint);
+transport.protocol=endpoint.protocol==='https:'?'wss:':'ws:';
+const sockets=[];
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+
+async function connect(){
+  const connection=new WebSocket(transport,{origin,handshakeTimeout:20_000});
+  const events=[];
+  const stats={poses:0,resync:0,pongs:0,close:null,peakGapMs:0,peakPingMs:0};
+  let lastPoseAt=0;
+  sockets.push(connection);
+  connection.on('close',(code,reason)=>{stats.close={code,reason:reason.toString()};});
+  connection.on('error',error=>{stats.error=error.code??error.message;});
+  connection.on('message',buffer=>{
+    const packet=JSON.parse(buffer);
+    const now=Date.now();
+    if(packet.type==='pose'){
+      if(lastPoseAt) stats.peakGapMs=Math.max(stats.peakGapMs,now-lastPoseAt);
+      lastPoseAt=now;stats.poses++;
+    }
+    if(packet.type==='pose-resync') stats.resync++;
+    if(packet.type==='pong'){
+      stats.pongs++;
+      if(Number.isFinite(packet.echo)) stats.peakPingMs=Math.max(stats.peakPingMs,now-packet.echo);
+    }
+    events.push(packet);
+    if(events.length>512) events.shift();
+  });
+  await new Promise((ok,fail)=>{connection.once('open',ok);connection.once('error',fail);});
+  return {connection,stats,
+    send(type,body={}){if(connection.readyState===1) connection.send(JSON.stringify({type,...body}));},
+    async wait(type,predicate=()=>true){
+      const expiry=Date.now()+12_000;
+      do{
+        if(stats.close||stats.error) throw Error(JSON.stringify(stats));
+        const match=events.findIndex(packet=>packet.type===type&&predicate(packet));
+        if(match>=0) return events.splice(match,1)[0];
+        const fault=events.find(packet=>packet.type==='error');
+        if(fault) throw Error(JSON.stringify(fault));
+        await delay(25);
+      }while(Date.now()<expiry);
+      throw Error('No '+type+' · '+events.slice(-8).map(event=>event.type));
+    }};
+}
+
+const sendPose=(client,point)=>client.send('pose',{pose:[point.x,regionalHeight(point.x,point.z),point.z,0,0,8]});
+const keepAlive=client=>setInterval(()=>client.send('ping',{echo:Date.now()}),1000);
+const health=async()=>{
+  const response=await fetch(new URL('/health',endpoint),{signal:AbortSignal.timeout(8000)});
+  assert.equal(response.status,200);
+  const info=await response.json();
+  assert.equal(info.transport,'persistent-websocket');
+  return info;
+};
+const timers=[];
+try{
+  const initialHealth=await health();
+  const a=await connect(), b=await connect();
+  timers.push(keepAlive(a),keepAlive(b));
+  a.send('hello',{version:duelVersion,action:'create',mode:'normal',title:'Vérification multijoueur',nickname:'Test 1'});
+  const room=await a.wait('ready');
+  b.send('hello',{version:duelVersion,action:'join',code:room.code,nickname:'Test 2'});
+  await b.wait('ready');
+  await a.wait('state',state=>state.joined);
+  a.send('lobby-ready',{value:true});
+  await a.wait('state',state=>state.ready[0]);
+  b.send('lobby-ready',{value:true});
+  const clock=await a.wait('state',state=>state.starts);
+  await b.wait('state',state=>state.starts===clock.starts);
+  // Wait relative to receipt of the countdown to tolerate different machine clocks.
+  await delay(3800);
+  let loc=duelSpawns[0];
+  sendPose(a,loc);sendPose(b,duelSpawns[1]);
+  await a.wait('pose');await b.wait('pose');
+
+  async function walk(actor,observer,from,to){
+    const hops=Math.max(1,Math.ceil(distance(from,to)/5));
+    for(let i=1;i<=hops;i++){
+      await delay(125);
+      const at={x:from.x+(to.x-from.x)*i/hops,z:from.z+(to.z-from.z)*i/hops};
+      sendPose(actor,at);
+      await observer.wait('pose',message=>distance(at,message)<.001);
+    }
+  }
+
+  const fixed=fixedLoot(room.seed);
+  const coin=fixed.find(item=>item.opening&&item.kind==='coin'&&distance(loc,item)<5);
+  await walk(a,b,loc,coin);loc=coin;
+  a.send('loot',{id:coin.id});
+  const claim=await a.wait('economy',event=>event.receipt?.type==='coin');
+  assert.equal(claim.wallet.gold,coin.value);
+  await b.wait('loot-taken',event=>event.id===coin.id);
+  console.log(JSON.stringify({event:'started',code:room.code,process:initialHealth.process,seconds,
+    initialGold:claim.wallet.gold}));
+
+  if(seconds>0){
+    const start=Date.now();
+    let lastPingReport=-1;
+    const anchors=[loc,duelSpawns[1]];
+    while(Date.now()-start<seconds*1000){
+      const elapsed=(Date.now()-start)/1000;
+      const angle=elapsed*.55;
+      if(elapsed%193<191) sendPose(a,{x:anchors[0].x+3*Math.sin(angle),z:anchors[0].z+3*Math.cos(angle)});
+      if(elapsed%167<165) sendPose(b,{x:anchors[1].x+3*Math.sin(angle),z:anchors[1].z+3*Math.cos(angle)});
+      assert.equal(a.stats.close,null);assert.equal(b.stats.close,null);
+      const report=Math.floor(elapsed/300);
+      if(report!==lastPingReport){
+        lastPingReport=report;
+        const currentHealth=await health();
+        assert.equal(currentHealth.process,initialHealth.process);
+        console.log(JSON.stringify({event:'progress',seconds:Math.round(elapsed),seats:[a.stats,b.stats],health:currentHealth.database}));
+      }
+      await delay(poseIntervalMs);
+    }
+    a.send('wallet-sync');
+    const sync=await a.wait('wallet-sync');
+    assert.equal(sync.wallet.gold,claim.wallet.gold);
+    assert.ok(a.stats.poses>=seconds*15&&b.stats.poses>=seconds*15);
+    assert.deepEqual([a.stats.resync,b.stats.resync],[0,0]);
+    console.log(JSON.stringify({event:'soak-complete',seconds,elapsedSeconds:Math.round((Date.now()-start)/1000),unexpectedDisconnects:0,
+      initialGold:claim.wallet.gold,finalGold:sync.wallet.gold,seats:[a.stats,b.stats],health:(await health()).database}));
+  }else{
+    // Real hosting test for purchases and resumption using generated world resources.
+    const all=[...fixed];
+    for(let x=-1;x<=1;x++) for(let z=-1;z<=2;z++) all.push(...wildLoot(room.seed,x,z));
+    const trail=fixed.filter(item=>item.opening&&item.id!==coin.id&&distance(item,duelSpawns[0])<65)
+      .sort((left,right)=>distance(left,duelSpawns[0])-distance(right,duelSpawns[0]));
+    const needed=byId.binoculars.cost;
+    let gold=coin.value;
+    const taken=new Set([coin.id]);
+    while(gold<needed){
+      const item=trail.shift()??all.filter(item=>!taken.has(item.id)&&item.kind==='coin'&&eligibleGround(item.x,item.z))
+        .sort((left,right)=>distance(left,loc)-distance(right,loc))[0];
+      assert.ok(item);
+      await walk(a,b,loc,item);loc=item;taken.add(item.id);
+      a.send('loot',{id:item.id,choice:0});
+      const result=await a.wait('economy',event=>event.receipt?.type===(item.kind==='chest'?'reward':'coin'));
+      gold=result.wallet.gold;
+    }
+    a.send('buy',{id:'binoculars',request:1});
+    const bought=await a.wait('economy',event=>event.request===1);
+    assert.equal(bought.wallet.gold,gold-needed);
+    a.connection.terminate();
+    const resumed=await connect();
+    timers.push(keepAlive(resumed));
+    resumed.send('hello',{version:duelVersion,action:'resume',code:room.code,token:room.token});
+    const state=await resumed.wait('ready');
+    assert.ok(state.wallet.owned.includes('binoculars'));
+    assert.equal(state.wallet.gold,bought.wallet.gold);
+    const target=all.filter(item=>!taken.has(item.id)&&item.kind==='coin'&&(item.authored||eligibleGround(item.x,item.z)))
+      .sort((left,right)=>distance(left,loc)-distance(right,loc))[0];
+    await walk(resumed,b,loc,target);
+    resumed.send('loot',{id:target.id});
+    const next=await resumed.wait('economy',event=>event.receipt?.type==='coin');
+    assert.equal(next.wallet.gold,bought.wallet.gold+target.value);
+    const meeting={x:149,z:254};
+    const players=[resumed,b], hunter=clock.initialHunter, targetSeat=1-hunter;
+    const positions=[target,duelSpawns[1]];
+    const hunterAt={...meeting,z:meeting.z+1.6};
+    await walk(players[targetSeat],players[hunter],positions[targetSeat],meeting);
+    await walk(players[hunter],players[targetSeat],positions[hunter],hunterAt);
+    sendPose(players[targetSeat],meeting);
+    const seen=await players[hunter].wait('pose',message=>distance(message,meeting)<.001);
+    sendPose(players[hunter],hunterAt);
+    await players[targetSeat].wait('pose',message=>distance(message,hunterAt)<.001);
+    await delay(110);
+    players[hunter].send('capture',{seen:seen.at});
+    const capture=await players[hunter].wait('score');
+    assert.equal(capture.scores[hunter],1);
+    assert.equal(capture.winner,null);
+    const done=await health();
+    assert.equal(done.process,initialHealth.process);
+    console.log(JSON.stringify({event:'reconnect-complete',purchaseVerified:true,pickupVerified:true,captureWithDelayMs:110,coins:next.wallet.gold,database:done.database}));
+  }
+}finally{
+ for(const timer of timers) clearInterval(timer);
+ for(const socket of sockets) socket.close();
+}
