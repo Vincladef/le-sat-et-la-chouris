@@ -2,11 +2,12 @@ name: Vérification du gameplay
 on:
   workflow_dispatch:
   push:
-    branches: [playtest-ajustements]
+    branches: [playtest-ajustements, playtest-production]
 permissions:
   contents: read
 jobs:
   checks:
+    if: github.ref_name != 'playtest-production'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -26,3 +27,14 @@ jobs:
           name: captures-playtest
           path: artifacts
           if-no-files-found: ignore
+  hosted:
+    if: github.ref_name == 'playtest-production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --omit=dev
+      - run: npm run check:hosted -- 0

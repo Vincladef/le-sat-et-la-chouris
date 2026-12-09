@@ -3,7 +3,7 @@ import { biomeAt, regionalHeight, roads, sites, wetAt, worldEdge } from './regio
 import { trails } from './land.js';
 import { fakeNoises } from './catalog.js';
 import { drawSignals } from './map-signals.js';
-import { relayAnchor, sitesById } from './territory-rules.js';
+import { relayAnchor, sitesById, territoryRegions } from './territory-rules.js';
 
 const range=worldEdge*2;
 const mapColors={
@@ -154,6 +154,18 @@ export function atlas(movement,prepare,actions) {
     ink.clearRect(0,0,size,size);
     drawSignals(ink,detected,project,zoom*size/range,sessionTime,size,{labels:true});
     if(relay){
+      ink.save();
+      ink.fillStyle='#28372b48';
+      for(const {id,shape} of territoryRegions){
+        if(!shape.length||id===relay.origin||reachable.has(id)) continue;
+        ink.beginPath();
+        shape.forEach(([x,z],i)=>{
+          const [a,b]=project(x,z);
+          if(i) ink.lineTo(a,b); else ink.moveTo(a,b);
+        });
+        ink.closePath();ink.fill();
+      }
+      ink.restore();
       const from=relayAnchor(sitesById[relay.origin]), onRoute=chosen.id!==relay.origin&&reachable.has(chosen.id);
       relayConfirm.disabled=!onRoute;
       if(onRoute){
