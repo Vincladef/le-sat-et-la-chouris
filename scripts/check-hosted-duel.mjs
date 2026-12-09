@@ -56,6 +56,20 @@ async function connect(){
 
 const sendPose=(client,point)=>client.send('pose',{pose:[point.x,regionalHeight(point.x,point.z),point.z,0,0,8]});
 const keepAlive=client=>setInterval(()=>client.send('ping',{echo:Date.now()}),1000);
+
+async function holdCapturePositions(cat,mouse,hunterAt,meeting){
+  // Let both stationary poses reach the server before measuring the capture input delay.
+  for(let i=0;i<4;i++){
+    const sent=Date.now();
+    sendPose(mouse,meeting);sendPose(cat,hunterAt);
+    await Promise.all([
+      cat.wait('pose',message=>distance(message,meeting)<.001&&message.at>=sent-25),
+      mouse.wait('pose',message=>distance(message,hunterAt)<.001&&message.at>=sent-25),
+    ]);
+    if(i===3) return;
+    await delay(110);
+  }
+}
 const health=async()=>{
   const response=await fetch(new URL('/health',endpoint),{signal:AbortSignal.timeout(8000)});
   assert.equal(response.status,200);
@@ -201,12 +215,9 @@ try{
       const hunterAt={...meeting,z:meeting.z+1.6};
       await walk(players[targetSeat],players[hunter],positions[targetSeat],meeting);
       await walk(players[hunter],players[targetSeat],positions[hunter],hunterAt);
-      sendPose(players[targetSeat],meeting);
-      const seen=await players[hunter].wait('pose',message=>distance(message,meeting)<.001);
-      sendPose(players[hunter],hunterAt);
-      await players[targetSeat].wait('pose',message=>distance(message,hunterAt)<.001);
+      await holdCapturePositions(players[hunter],players[targetSeat],hunterAt,meeting);
       await delay(110);
-      players[hunter].send('capture',{seen:seen.at});
+      players[hunter].send('capture');
       const capture=await players[hunter].wait('score');
       assert.equal(capture.scores[hunter],1);
       assert.equal(capture.winner,null);
@@ -246,10 +257,9 @@ try{
         sendPose(members[slot],{x:from.x+(destination.x-from.x)*step/steps,z:from.z+(destination.z-from.z)*step/steps});
       }
     }
-    sendPose(members[mouse],meeting);
-    const seen=await members[cat].wait('pose',packet=>packet.slot===mouse&&distance(packet,meeting)<.01&&Date.now()-packet.at<180);
+    await holdCapturePositions(members[cat],members[mouse],hunterAt,meeting);
     const scoreAt=Date.now();
-    members[cat].send('capture',{target:mouse,seen:seen.at});
+    members[cat].send('capture',{target:mouse});
     const scores=await Promise.all(members.map(member=>member.wait('score')));
     assert.ok(scores.every(score=>score.target===mouse&&score.turn.hunter===mouse&&score.turn.deadline===score.at+roundMs));
     assert.equal(scores[0].turn.protectedUntil,scores[0].at+groupProtectionMs);
