@@ -18,7 +18,7 @@ async function connect(){
   const connection=new WebSocket(transport,{origin,handshakeTimeout:20_000});
   const events=[];
   const stats={poses:0,resync:0,pongs:0,close:null,peakGapMs:0,peakPingMs:0};
-  let lastPoseAt=0;
+  let lastPoseAt=0, latestServerPose=0;
   sockets.push(connection);
   connection.on('close',(code,reason)=>{stats.close={code,reason:reason.toString()};});
   connection.on('error',error=>{stats.error=error.code??error.message;});
@@ -27,7 +27,7 @@ async function connect(){
     const now=Date.now();
     if(packet.type==='pose'){
       if(lastPoseAt) stats.peakGapMs=Math.max(stats.peakGapMs,now-lastPoseAt);
-      lastPoseAt=now;stats.poses++;
+      lastPoseAt=now;latestServerPose=Math.max(latestServerPose,packet.at);stats.poses++;
     }
     if(packet.type==='pose-resync') stats.resync++;
     if(packet.type==='pong'){
@@ -38,7 +38,7 @@ async function connect(){
     if(events.length>512) events.shift();
   });
   await new Promise((ok,fail)=>{connection.once('open',ok);connection.once('error',fail);});
-  return {connection,stats,
+  return {connection,stats,latestPose:()=>latestServerPose,
     send(type,body={}){if(connection.readyState===1) connection.send(JSON.stringify({type,...body}));},
     async wait(type,predicate=()=>true){
       const expiry=Date.now()+12_000;
@@ -61,11 +61,11 @@ async function holdCapturePositions(cat,mouse,hunterAt,meeting){
   // Let both stationary poses reach the server before measuring the capture input delay.
   for(let i=0;i<4;i++){
     await delay(110);
-    const sent=Date.now();
+    const catSeen=cat.latestPose(), mouseSeen=mouse.latestPose();
     sendPose(mouse,meeting);sendPose(cat,hunterAt);
     const [seen]=await Promise.all([
-      cat.wait('pose',message=>distance(message,meeting)<.001&&message.at>=sent-25),
-      mouse.wait('pose',message=>distance(message,hunterAt)<.001&&message.at>=sent-25),
+      cat.wait('pose',message=>distance(message,meeting)<.001&&message.at>catSeen),
+      mouse.wait('pose',message=>distance(message,hunterAt)<.001&&message.at>mouseSeen),
     ]);
     if(i===3) return seen.at;
   }
