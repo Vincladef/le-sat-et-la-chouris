@@ -22,7 +22,7 @@ function generator(seed,emit,opening=false){
   };
   const chest=(x,z,chestType,authored=false)=>{
     const rare=chestType==='sealed'||chestType==='perched';
-    const rewards=rewardsFor(rng(),rare), spin=.25+(rng()-.5)*.64;
+    const rewards=rewardsFor(rng(),rare,opening), spin=.25+(rng()-.5)*.64;
     if(!inside(x,z)||!authored&&nearStart(x,z,62)) return false;
     emit({id:lootId('chest',x,z),kind:'chest',x,z,chestType,authored,spin,rewards,opening});
     return true;

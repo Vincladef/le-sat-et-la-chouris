@@ -1,8 +1,14 @@
 import { openDuelSocket } from './duel-transport.js';
 import { interpolatePose, poseIntervalMs, huntOpponents, huntRole, duelVersion, modes } from './duel-rules.js';
+import { icon } from './game-art.js';
 import { scoutFigure } from './rival.js';
 import { camouflage } from './power-effects.js';
 
+const modeSummary={
+  normal:'Traque ton adversaire. Les rôles s’inversent à chaque capture ou après 3 min.',
+  sudden:'La première capture termine le duel. Le Sat change toutes les 3 min.',
+  group:'Un Sat contre plusieurs Chouris. Une capture désigne aussitôt le nouveau Sat.',
+};
 const errors={
   missing:'Cette invitation est invalide ou a expiré.', full:'Ce salon a déjà deux joueurs.',
   expired:'Cette partie a expiré. Crée un nouveau salon.', service:'Le serveur est momentanément indisponible.',
@@ -103,7 +109,7 @@ export function onlineDuel(scene){
   function lobby(){
     document.body.classList.add('lobby-open');
     updateLobby();
-    const target=room?(!start.hidden&&!start.disabled?start:!readyButton.hidden?readyButton:copy):create;
+    const target=room?(!start.hidden&&!start.disabled?start:!readyButton.hidden?readyButton:copy):document.querySelector('[data-lobby-view][aria-pressed=true]');
     target.focus({preventScroll:true});
   }
 
@@ -119,6 +125,11 @@ export function onlineDuel(scene){
     roomInfo.hidden=false;
     invitation.hidden=practice.hidden=actions.hidden=profile.hidden=true;
     title.textContent=room.title;
+    document.querySelector('#duel-room-summary').textContent=modeSummary[room.mode];
+    if(invite.value!==location.href) invite.value=location.href;
+    const present=room.present.filter(Boolean).length, ready=room.ready.filter(Boolean).length;
+    document.querySelector('#duel-occupancy').textContent=present+' / '+room.size+' joueurs';
+    document.querySelector('#duel-ready-count').textContent=ready+' prêt'+(ready===1?'':'s');
     document.querySelector('#duel-rules').textContent=modes[room.mode].label+' · '+modes[room.mode].captures+(room.mode==='sudden'?' capture':' captures')+(room.mode==='group'?' · '+room.size+' joueurs':'');
     const running=!!room.starts&&serverNow()>=room.starts;
     readyButton.hidden=running||room.winner!==null;
@@ -130,16 +141,26 @@ export function onlineDuel(scene){
     while(seats.children.length<room.size) seats.append(document.createElement('li'));
     for(let i=0;i<room.size;i++){
       const name=room.present?.[i]?room.names?.[i]:null;
-      const label=(name??(i===0?'Hôte':'Invité'))+(i===slot?' · toi':'');
+      const label=(name??(i===0?'Hôte':'Place libre'))+(i===slot?' · toi':'');
       const state=room.present?.[i]?(room.ready?.[i]?'Prêt':'Connecté'):'En attente';
       const text=label+' · '+state;
       if(seats.children[i].textContent!==text) seats.children[i].textContent=text;
       seats.children[i].dataset.state=state;
     }
-    const countdown=room.starts?Math.ceil((room.starts-serverNow())/1000):0;
+    const remaining=room.starts?room.starts-serverNow():0;
+    const countdown=Math.ceil(remaining/1000), launch=document.querySelector('#duel-countdown');
+    launch.hidden=countdown<=0||!online;
+    if(!launch.hidden){
+      const digit=launch.querySelector('strong');
+      if(digit.textContent!==String(countdown)){
+        digit.textContent=countdown;
+        if(!matchMedia('(prefers-reduced-motion: reduce)').matches) digit.animate([{transform:'scale(1.34)',opacity:.5},{transform:'scale(1)',opacity:1}],220);
+      }
+      launch.style.setProperty('--ready-time',Math.max(0,Math.min(1,1-remaining/3500)));
+    }
     show(!online?'Connexion interrompue. Reconnexion…':
       room.winner!==null?'Cette manche est terminée.':
-      countdown>0?'Départ dans '+countdown+' s':
+      countdown>0?'Tous les joueurs sont prêts.':
       running?'Ton duel est en cours.':
       room.joined?'La partie démarre quand tout le monde est prêt.':room.present.filter(Boolean).length+' / '+room.size+' joueurs connectés.');
   }
@@ -442,17 +463,40 @@ export function onlineDuel(scene){
   document.querySelector('#enter').addEventListener('click',()=>{
     if(!room&&!pending) game?.enterPractice();
   });
-  const modeInput=document.querySelector('#duel-mode'), sizeInput=document.querySelector('#duel-size');
-  const formatLobby=()=>sizeInput.hidden=document.querySelector('#duel-size-label').hidden=modeInput.value!=='group';
-  modeInput.addEventListener('change',formatLobby);
+  const form=document.querySelector('#duel-create-form'), sizeInput=document.querySelector('#duel-size');
+  const templates={normal:'sat',sudden:'radar',group:'chouris'};
+  for(const card of form.querySelectorAll('[data-mode]')) card.querySelector('.mode-art').innerHTML=icon(templates[card.dataset.mode],62);
+  const selectedMode=()=>form.querySelector('input[name=mode]:checked')?.value??'normal';
+  function formatLobby(){
+    const mode=selectedMode();
+    sizeInput.hidden=document.querySelector('#duel-size-label').hidden=mode!=='group';
+    document.querySelector('#duel-mode-summary').textContent=modeSummary[mode];
+  }
+  form.addEventListener('change',formatLobby);
   formatLobby();
+  for(const button of document.querySelectorAll('[data-lobby-view]')){
+    button.addEventListener('click',()=>{
+      const joinView=button.dataset.lobbyView==='join';
+      form.hidden=joinView;
+      document.querySelector('#duel-join-view').hidden=!joinView;
+      for(const tab of document.querySelectorAll('[data-lobby-view]')) tab.setAttribute('aria-pressed',String(tab===button));
+      if(joinView) refreshHall();
+    });
+  }
   document.querySelector('#duel-create-form').addEventListener('submit',event=>{
     event.preventDefault();
     if(room||pending) return;
     const name=document.querySelector('#duel-room-name').value;
     const visible=document.querySelector('#duel-public').checked;
-    const mode=modeInput.value, size=Number(sizeInput.value);
+    const mode=selectedMode(), size=Number(sizeInput.value);
     show('Création du salon…');connect({action:'create',title:name,public:visible,mode,size});
+  });
+  document.querySelector('#duel-join-form').addEventListener('submit',event=>{
+    event.preventDefault();
+    let code;
+    try{code=new URL(document.querySelector('#duel-pasted-link').value).searchParams.get('room')?.toUpperCase();}catch{}
+    if(!/^[A-HJ-NP-Z2-9]{7}$/.test(code??'')){show('Ce lien ne contient pas d’invitation valide.');return;}
+    join(code);
   });
   document.querySelector('#duel-refresh').addEventListener('click',()=>refreshHall());
   publicList.addEventListener('click',event=>{
@@ -466,10 +510,10 @@ export function onlineDuel(scene){
     if(send({type:'lobby-ready',value})) autoEnter=value;
   });
   copy.addEventListener('click',async()=>{
-    try{await navigator.clipboard.writeText(location.href);show('Lien copié. Envoie-le à ton adversaire.');}
+    try{await navigator.clipboard.writeText(invite.value);show('Lien copié. Partage-le avec tes amis.');}
     catch {
       invite.value=location.href;invite.hidden=false;invite.focus();invite.select();
-      show('Copie le lien sélectionné pour inviter ton adversaire.');
+      show('Copie le lien sélectionné pour inviter les autres joueurs.');
     }
   });
   leave.addEventListener('click',()=>{
@@ -623,8 +667,7 @@ export function onlineDuel(scene){
       else finish(false,'sync');
     },
     walletBusy:()=>!!walletAction,
-    buy(id,fragments){return requestWallet('buy',{id,fragments});},
-    exchange(){return requestWallet('exchange');},
+    buy(id){return requestWallet('buy',{id});},
     used(id){send({type:'use',id});},
     reportDuel(){return send({type:'duel-report'});},
     smoke(at){send({type:'smoke',at:[at.x,at.y,at.z]});},

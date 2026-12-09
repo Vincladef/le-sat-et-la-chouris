@@ -1,4 +1,4 @@
-import { allowsFlagDefense, connectionCount, flagAnchor, flagDuration, flagReach, relayFlight, reachableTerritories, relayAnchor, sitesById, territoryTuning } from '../src/territory-rules.js';
+import { allowsFlagDefense, connectionCount, flagAnchor, flagDuration, flagReach, relayFlight, relayAnchor, sitesById, territoryTuning } from '../src/territory-rules.js';
 import { soundFamily, soundPerception, soundRange, soundTuning } from '../src/sound-rules.js';
 import http from 'node:http';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
@@ -7,7 +7,7 @@ import { roomStore } from './rooms.js';
 import { regionalHeight, sites } from '../src/regions.js';
 import { captureCheck, captureTuning, defaultMode, duelVersion, groupProtectionMs, huntOpponents, initialHunter, lobbySize, modes, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
 import { huntContact, radarArea, withoutProximityBearing } from '../src/tracking.js';
-import { acquire, chooseReward, coinTier, exchangeFragments, gather, newWallet, quote, settleHoldings, walletView } from '../src/economy.js';
+import { acquire, chooseReward, coinTier, gather, newWallet, quote, settleHoldings, walletView } from '../src/economy.js';
 import { fixedLoot, findLoot, eligibleGround } from '../src/loot-layout.js';
 import { byId, fakeNoises } from '../src/catalog.js';
 import { newTelemetry, observeDuel, recordCapture, recordDecision, recordUse, reportDuel } from '../src/duel-telemetry.js';
@@ -342,7 +342,8 @@ function finishTravel(room,slot,status,at){
 }
 
 function relayAvailable(room,slot,from,to){
-  return reachableTerritories(from,id=>room.record.flags[id]?.owner===slot).has(to);
+  const flags=room.record.flags;
+  return flags[from]?.owner===slot&&flags[to]?.owner===slot;
 }
 
 function travelDanger(room,slot,position,now){
@@ -492,21 +493,21 @@ async function lootClaim(socket,msg,position,now){
   const reward=loot.rewards?.[msg.choice];
   if(loot.kind==='chest'&&!reward) return denied('invalid');
   const payments=[];
-  let conflict=false;
+  let conflict=false, spec;
   const row=await updateRoom(room.record.code,record=>{
     if(!playing(record,socket,now)) return false;
     if(Object.hasOwn(record.match.claims,msg.id)){conflict=true;return false;}
     payments.push(...territoryPayments(record,now));
     const wallet=record.match.wallets[slot];
     record.match.claims[msg.id]=slot;
-    if(reward) chooseReward(wallet,reward);
+    if(reward) spec=chooseReward(wallet,reward);
     else gather(wallet,loot.value);
     recordDecision(record.match.telemetry,slot,reward?'coffre':'pickup',elapsed(record,now));
     return true;
   });
   if(!row) return denied(conflict?'taken':'sync');
   sendPayments(room,row,payments);
-  const receipt=reward?{type:'reward',spec:reward}:{type:'coin',value:loot.value};
+  const receipt=reward?{type:'reward',spec}:{type:'coin',value:loot.value};
   publish(room,'economy',{wallet:walletView(row.match.wallets[slot]),receipt},slot);
   publish(room,'loot-taken',{id:msg.id,owner:slot});
   if(loot.kind==='coin'&&!position.hidden){
@@ -535,19 +536,15 @@ async function manageWallet(socket,msg,now){
     if(!playing(record,socket,now)) return false;
     payments.push(...territoryPayments(record,now));
     const wallet=record.match.wallets[slot];
-    if(msg.type==='buy'){
-      const id=typeof msg.id==='string'&&Object.hasOwn(byId,msg.id)?msg.id:null;
-      const item=id&&byId[id];
-      if(!item||item.requires&&!wallet.owned.includes(item.requires)) denied='locked';
-      else if(wallet.owned.includes(id)) denied='owned';
-      else if(wallet.gold<quote(wallet,id,msg.fragments!==false).cost) denied='funds';
-      else receipt={type:'purchase',id,...acquire(wallet,id,elapsed(record,now),msg.fragments!==false)};
-    }else{
-      const gold=exchangeFragments(wallet);
-      if(gold) receipt={type:'coin',value:gold};
-      else denied='empty';
+    const id=typeof msg.id==='string'&&Object.hasOwn(byId,msg.id)?msg.id:null;
+    const item=id&&byId[id];
+    if(!item||item.requires&&!wallet.owned.includes(item.requires)) denied='locked';
+    else if(wallet.owned.includes(id)) denied='owned';
+    else if(wallet.gold<quote(wallet,id).cost) denied='funds';
+    else{
+      receipt={type:'purchase',id,...acquire(wallet,id,elapsed(record,now))};
+      recordDecision(record.match.telemetry,slot,'achat',elapsed(record,now));
     }
-    if(receipt) recordDecision(record.match.telemetry,slot,msg.type==='buy'?'achat':'conversion',elapsed(record,now));
     return true;
   });
   if(!row) return walletDenied(socket,msg,'waiting');
@@ -863,7 +860,7 @@ async function message(socket,msg){
     return;
   }
   if(!room||!room.record.starts||now<room.record.starts||room.record.winner!==null){
-    if(msg.type==='buy'||msg.type==='exchange') walletDenied(socket,msg,'waiting');
+    if(msg.type==='buy') walletDenied(socket,msg,'waiting');
     if(msg.type==='loot') send(socket,{type:'loot-denied',id:msg.id,reason:'sync'});
     return;
   }
@@ -878,7 +875,7 @@ async function message(socket,msg){
     }else if(now-socket.lastPose>=32){connections.rejectedPoses++;correctRejectedPose(socket,now);}
     return;
   }
-  if(msg.type==='buy'||msg.type==='exchange') return manageWallet(socket,msg,now);
+  if(msg.type==='buy') return manageWallet(socket,msg,now);
   if(room.travels.get(slot)?.status==='flying') return;
   const position=room.histories[slot].at(-1);
   if(!position||now-position.at>650){
@@ -1066,7 +1063,7 @@ ws.on('connection',socket=>{
     message(socket,input).catch(errorValue=>{
       const lookup=['connection','timeout','terminated','disconnect','network'].find(word=>errorValue.message?.toLowerCase().includes(word));
       console.error('Duel error',String(input?.type??'unknown').replace(/[^a-z-]/g,'').slice(0,32),errorValue.code??errorValue.name,lookup??'operation');
-      if(input?.type==='buy'||input?.type==='exchange') walletDenied(socket,input,'service');
+      if(input?.type==='buy') walletDenied(socket,input,'service');
       else if(input?.type==='loot') send(socket,{type:'loot-denied',id:input.id,reason:'service'});
       else error(socket,'service');
     });

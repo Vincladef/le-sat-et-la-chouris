@@ -1,9 +1,10 @@
-import { formatGold, territorialDividend } from './economy.js';
+import { formatGold, territorialDividend, territorialIncome } from './economy.js';
 import { sitesById, strategicFlag, strategicReward } from './territory-rules.js';
 import { fieldCompass } from './compass.js';
 import { byId } from './catalog.js';
 import { icon } from './game-art.js';
 import { sites, worldEdge } from './regions.js';
+import { fieldGuide, gearHint } from './field-guide.js';
 import { drawSignals } from './map-signals.js';
 
 export function renderBar(host,session,{interactive=false}={}) {
@@ -50,7 +51,14 @@ export function fieldHud(movement,getSession,actions) {
   const bar=document.querySelector('#quickbar');
   const name=document.querySelector('#equipped-name');
   const prompt=document.querySelector('#world-interaction');
-  const note=document.querySelector('#field-note');
+  const guide=fieldGuide(document.querySelector('#field-note'));
+  const objectiveTextNode=document.querySelector('#role-objective'), hunterName=document.querySelector('#current-hunter');
+  const roleArt=document.querySelector('#role-art'), shield=document.querySelector('#capture-shield');
+  const captureEvent=document.querySelector('#capture-event'), payout=document.querySelector('#territory-payout');
+  const estate=document.querySelector('#estate-value'), income=document.querySelector('#income-value'), dividendNode=document.querySelector('#dividend-value');
+  const write=(node,text)=>{if(node.textContent!==text) node.textContent=text;};
+  let captureEnd=0,payoutEnd=0,nextAdvice=0;
+  let majorFlip=null;
   const toast=document.querySelector('#game-toast');
   const flash=document.querySelector('#inversion-flash');
   const scope=document.querySelector('#binocular-view');
@@ -60,7 +68,7 @@ export function fieldHud(movement,getSession,actions) {
   const skillHint=document.querySelector('#skill-hint');
   const flagProgress=document.querySelector('#flag-progress'), flagNotice=document.querySelector('#flag-notice');
   const compass=fieldCompass(), capturePrompt=document.querySelector('#capture-prompt');
-  const holdings=document.querySelector('#holdings-ledger'), alert=document.querySelector('#territory-alert');
+  const alert=document.querySelector('#territory-alert');
   let attack=null, attackUntil=0;
   let scoredUntil=0;
   let flagNoticeUntil=0;
@@ -75,11 +83,10 @@ export function fieldHud(movement,getSession,actions) {
   context.imageSmoothingQuality='high';
   const coarse=matchMedia('(pointer:coarse)').matches;
   let picture=null, cache='', oldTime='', recent=0, flashEnd=0, gainEnd=0, miniTime=-1, goldGain=0;
-  let tutorialDone=false;
   let goldFrom=0,goldTo=0,goldAt=0,shownGold=0,spentUntil=0,flashing=-1,flashUntil=0;
   document.querySelector('#gold-icon').innerHTML=icon('coin',26);
   menuGold.firstElementChild.innerHTML=icon('coin',25);
-  note.firstElementChild.innerHTML=icon('chest',22);
+  document.querySelector('#open-controls').addEventListener('click',()=>actions.menu('controls'));
   document.querySelector('#mini-map-panel').addEventListener('click',()=>actions.menu('map'));
   miniIn.addEventListener('click',()=>setOverview(overview+1));
   miniOut.addEventListener('click',()=>setOverview(overview-1));
@@ -188,10 +195,9 @@ export function fieldHud(movement,getSession,actions) {
     },
     spent(){spentUntil=performance.now()+460;},
     territoryIncome(value,count,bonus){
-      flagNoticeUntil=performance.now()+5200;
-      flagNotice.firstElementChild.textContent='Revenu territorial';
-      flagNotice.lastElementChild.textContent='+'+formatGold(value)+' or · '+count+(count===1?' drapeau':' drapeaux')+(bonus?' · prime +'+bonus:'');
-      flagNotice.dataset.owner='player';
+      payoutEnd=performance.now()+5200;
+      payout.innerHTML=icon('coin',26)+'<strong>+'+formatGold(value)+' or</strong> <span>Dividende'+(bonus?' · prime +'+bonus:'')+'</span>';
+      payout.hidden=false;
     },
     territoryNotice(name,owner,count,links,rise){
       flagNoticeUntil=performance.now()+5200;
@@ -209,17 +215,20 @@ export function fieldHud(movement,getSession,actions) {
     captureFeedback(won){
       scoredUntil=performance.now()+800;
       score.dataset.point=won?'won':'lost';
+      captureEnd=performance.now()+1650;
+      captureEvent.dataset.outcome=won?'won':'lost';
+      captureEvent.firstElementChild.innerHTML=icon(won?'sat':'chouris',58);
+      captureEvent.lastElementChild.textContent=won?'Capture réussie':'Tu as été attrapé';
+      captureEvent.hidden=false;
     },
     slotFlash(index){flashing=index;flashUntil=performance.now()+560;},
-    done(){tutorialDone=true;},
-    flip(value){
-      flashEnd=performance.now()+1650;
-      flash.hidden=false;
-      flash.innerHTML=icon('cycle',32)+'<span>Inversion</span><strong>'+value+'</strong>';
+    flip(value,side){
+      majorFlip={value,side};
+      guide.add('turn');
     },
     reset(){
       toggleScores(false);groupCache='';groupToggle.hidden=true;
-      tutorialDone=false;cache='';
+      guide.reset();cache='';captureEnd=payoutEnd=nextAdvice=0;majorFlip=null;
       recent=flashEnd=gainEnd=0;
       spentUntil=flashUntil=flagNoticeUntil=0;
       attack=null;attackUntil=0;
@@ -251,8 +260,10 @@ export function fieldHud(movement,getSession,actions) {
       alert.hidden=!attack||now>=attackUntil;
       const count=flags.ownedCount(), links=flags.links();
       const dividend=territorialDividend(count,links,flags.controls(objective?.id));
-      const economy=count+' terr. · '+links+' liaisons · Inversion +'+dividend+' or';
-      if(holdings.textContent!==economy) holdings.textContent=economy;
+      write(estate,count+' drapeau'+(count===1?'':'x')+' · '+links+' liaison'+(links===1?'':'s'));
+      const passive=territorialIncome(count,links)/36;
+      write(income,'≈ '+passive.toLocaleString('fr-FR',{maximumFractionDigits:1})+' or');
+      write(dividendNode,'jusqu’à +'+formatGold(dividend)+' or');
       const group=state.group, scoreText=group?'Toi · '+group.scores[group.seat]+' / 3':state.score.join(' — ');
       if(score.textContent!==scoreText) score.textContent=scoreText;
       groupToggle.hidden=!group;
@@ -280,8 +291,19 @@ export function fieldHud(movement,getSession,actions) {
       flagNotice.hidden=now>=flagNoticeUntil;
       gain.hidden=now>=gainEnd;
       toast.hidden=now>=recent;
+      captureEvent.hidden=now>=captureEnd;
+      payout.hidden=now>=payoutEnd;
+      if(majorFlip&&captureEvent.hidden){
+        flashEnd=now+2050;
+        flash.dataset.role=majorFlip.side;
+        flash.firstElementChild.innerHTML=icon(majorFlip.side,54);
+        flash.lastElementChild.textContent=majorFlip.value;
+        flash.hidden=false;majorFlip=null;
+      }
       flash.hidden=now>=flashEnd;
-      note.hidden=tutorialDone||state.seconds>43||!active;
+      const protectedFor=Math.ceil(hunt.protection);
+      shield.hidden=!active||protectedFor<=0;
+      if(!shield.hidden) write(shield,'Capture protégée · '+protectedFor+' s');
       scope.hidden=!zoom||!active;
       power.hidden=throwCharge===null||!active;
       if(!power.hidden){
@@ -298,7 +320,14 @@ export function fieldHud(movement,getSession,actions) {
       const n=Math.ceil(state.remaining);
       const formatted=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
       if(formatted!==oldTime){time.textContent=formatted;oldTime=formatted;}
-      role.textContent=state.role==='sat'?'Sat':'Chouris';
+      write(role,state.role==='sat'?'Sat':'Chouris');
+      write(objectiveTextNode,hunt.practice?'Explore la forêt':state.role==='sat'?'Trouve et attrape une Chouris':'Échappe au Sat');
+      hunterName.hidden=!group;
+      if(group) write(hunterName,group.hunter===group.seat?'Tu mènes la chasse':'Sat · '+group.names[group.hunter]);
+      if(roleArt.dataset.role!==state.role){
+        roleArt.dataset.role=state.role;
+        roleArt.innerHTML=icon(state.role,50);
+      }
       for(const clock of [menuClock,chestClock]){
         clock.lastElementChild.textContent=formatted;
         clock.firstElementChild.textContent=role.textContent;
@@ -355,29 +384,46 @@ export function fieldHud(movement,getSession,actions) {
         const wait=item?session.cooling(id):0;
         cell.hidden=wait<=0;
         if(wait>0){
-          cell.textContent=Math.ceil(wait)+' s';
+          write(cell,Math.ceil(wait)+' s');
         cell.style.setProperty('--ready',Math.min(1,wait/session.resolve(id).cooldown));
         }
       }
       const id=state.bar[state.slot], equipped=byId[id==='binoculars'&&session.owned('thermal')?'thermal':id];
-      const nameText=equipped?.id==='jetpack'&&!coarse?'Jetpack · Maintenir le clic':equipped?.name??'';
-      if(name.textContent!==nameText) name.textContent=nameText;
+      const wait=equipped?session.cooling(equipped.id):0;
+      const instructions=gearHint(equipped,wait,flight,world.preview(),equipped?.placement?world.deployReady():null,zoom);
+      write(name,(equipped?equipped.name+' · ':'')+instructions);
       use.hidden=(!coarse&&!!document.pointerLockElement)||!equipped||!active;
       const useLabel=equipped?.throwable?'Lancer':equipped?.id==='sound'?'Programmer':equipped?.id==='jetpack'?'Propulser':'Utiliser';
       if(use.textContent!==useLabel){
         use.textContent=useLabel;
         use.setAttribute('aria-label',equipped?.throwable?'Maintenir pour charger le lancer':equipped?.id==='sound'?'Programmer un faux bruit':equipped?.id==='jetpack'?'Maintenir pour voler au jetpack':'Utiliser l’objet sélectionné');
       }
-      const pending=world.pending(), nearby=world.near(), preview=world.preview();
-      const info=pending?'Ouverture… '+Math.max(.1,pending.end-state.seconds).toFixed(1)+' s':
+      const nearby=world.near(), pending=world.pending(), preview=world.preview();
+      const onFoot=!movement.observer();
+      const flagAt=onFoot&&flags.near(flight), portal=onFoot&&skills.expansion.portalHere();
+      const info=portal?'Traverser le portail':flagAt?'Capturer le drapeau':
+        pending?'Ouverture… '+Math.max(.1,pending.end-state.seconds).toFixed(1)+' s':
         nearby?(nearby.illusion&&!nearby.chestLike?'Examiner':nearby.stage===1?'Reprendre le choix':'Ouvrir le coffre'):
-        skills.expansion.portalHere()?'Traverser le portail':!movement.observer()&&flags.near(flight)?'Capturer le drapeau':hunt.relay?'Ouvrir le relais':
-        preview?(preview.item.id==='blink'?(preview.at.valid?'Confirmer la téléportation · 200 m max.':'Vise un sol dégagé · 200 m max.'):
-          preview.at.valid?'Clic pour poser '+preview.item.name.toLowerCase():'Emplacement occupé'):'';
+        hunt.relay?'Choisir une destination':
+        preview?(preview.at.valid?'Confirmer · '+preview.item.name:'Vise un emplacement dégagé'):'';
       prompt.hidden=!(info&&active)||hunt.capture;
-      prompt.disabled=!!pending||info==='Emplacement occupé'||info.startsWith('Vise un sol');
-      prompt.firstElementChild.textContent=preview?'●':coarse?'Toucher':'Clic';
-      prompt.lastElementChild.textContent=info;
+      prompt.disabled=(!portal&&!flagAt&&!!pending)||info.startsWith('Vise un emplacement');
+      write(prompt.firstElementChild,coarse?'Toucher':'Clic gauche');
+      write(prompt.lastElementChild,info);
+      if(active){
+        guide.add('start');
+        if(nearby&&!nearby.illusion) guide.add('chest');
+        if(flagAt) guide.add('flag');
+        if(hunt.relay) guide.add('relay');
+        if(hunt.territories.length) guide.add('villages');
+        for(const clue of hunt.clues) if(['sector','near','pulse','fix'].includes(clue.className)) guide.add(clue.className);
+        if(hunt.sound) guide.add('pulse');
+        if(now>=nextAdvice){
+          nextAdvice=now+1000;
+          if(Object.values(byId).some(item=>session.availability(item.id)==='available')) guide.add('purchase');
+        }
+      }
+      guide.update(now,active,now<flashEnd||now<captureEnd||!alert.hidden);
       if(now-miniTime>125){
         miniTime=now;
         drawMap(state.role==='sat'?'#f0aa72':'#f3d9a1',hunt.mapMarks,state.seconds);

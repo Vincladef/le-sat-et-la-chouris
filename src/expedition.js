@@ -1,6 +1,6 @@
 import { byId } from './catalog.js';
 
-import { acquire, chooseReward, exchangeFragments, gather, newWallet, quote, settleHoldings } from './economy.js';
+import { acquire, chooseReward, gather, newWallet, quote, settleHoldings } from './economy.js';
 import { defaultMode, modes, roundMs } from './duel-rules.js';
 
 const period=roundMs/1000;
@@ -12,13 +12,13 @@ export const wrapSlot=(index,length)=>length?(index%length+length)%length:0;
 export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
   const events=[], wallet=newWallet();
   const state={
-    seed,mode,score:[0,0],gold:0,fragments:0,spendFragments:true,owned:new Set(),cooldowns:new Map(),effects:new Map(),bar:[],slot:0,
-    seconds:0,cycle:0,role:openingRole,remaining:period,voucher:0,started:false,result:null,
+    seed,mode,score:[0,0],gold:0,coupons:{},owned:new Set(),cooldowns:new Map(),effects:new Map(),bar:[],slot:0,
+    seconds:0,cycle:0,role:openingRole,remaining:period,started:false,result:null,
   };
   const owned=id=>state.owned.has(id);
   const cooling=id=>Math.max(0,(state.cooldowns.get(id)??0)-state.seconds);
   const activeEffect=id=>(state.effects.get(id)??0)>state.seconds;
-  const offer=id=>quote(state,id,state.spendFragments);
+  const offer=id=>quote(state,id);
   const price=id=>offer(id).cost;
   const event=(type,detail={})=>events.push({type,...detail});
 
@@ -35,7 +35,7 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
   function syncEconomy(next){
     if(!next||next.revision<revision) return false;
     revision=next.revision;
-    Object.assign(state,{gold:next.gold,voucher:next.voucher,fragments:next.fragments});
+    Object.assign(state,{gold:next.gold,coupons:{...next.coupons}});
     for(const id of next.owned){
       if(state.owned.has(id)) continue;
       state.owned.add(id);
@@ -46,7 +46,7 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
 
   function purchase(id){
     if(availability(id)!=='available') return false;
-    const receipt=acquire(wallet,id,state.seconds,state.spendFragments);
+    const receipt=acquire(wallet,id,state.seconds);
     syncEconomy(wallet);
     event('purchase',{id,...receipt});
     return true;
@@ -59,16 +59,9 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
   }
 
   function reward(spec){
-    chooseReward(wallet,spec);
+    const receipt=chooseReward(wallet,spec);
     syncEconomy(wallet);
-    event('reward',{spec});
-  }
-
-  function exchange(){
-    const value=exchangeFragments(wallet);
-    syncEconomy(wallet);
-    if(value) event('coin',{value});
-    return value;
+    event('reward',{spec:receipt});
   }
 
   function holdings(count,links,owns){
@@ -132,7 +125,7 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
     event('inversion',{role:state.role});
   }
 
-  return {state,owned,has:owned,price,offer,availability,purchase,syncEconomy,event,holdings,exchange,score,recharge,collect:credit,credit,reward,equip,equipFirst,status,use,tick,cooling,activeEffect,
+  return {state,owned,has:owned,price,offer,availability,purchase,syncEconomy,event,holdings,score,recharge,collect:credit,credit,reward,equip,equipFirst,status,use,tick,cooling,activeEffect,
     resolve:id=>byId[id],nearbySlots,
     cancelEffect(id){state.effects.delete(id);},
     soloPoint(won){

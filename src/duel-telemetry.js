@@ -54,13 +54,13 @@ export function recordCapture(telemetry,slot,target,wallet,seconds){
 export function reportDuel(row,slot,now){
   const match=row.match, telemetry=match.telemetry;
   const seconds=Math.max(0,Math.round(((telemetry.endedAt??now)-row.starts)/1000));
-  const {income,purchases,choices,fragments}=match.wallets[slot].stats;
+  const {income,purchases,choices,coupons}=match.wallets[slot].stats;
   const stats=telemetry.players[slot];
   return {matchId:row.code,mode:row.mode,smallCoinGold:coinValues.small,seconds,scores:match.scores,initialHunterSeat:match.initialHunter??initialHunter(row.seed),winner:row.winner,
     playerSeat:slot,encounters:telemetry.encounters,objectiveEncounters:telemetry.objectiveEncounters??0,cycles:match.turn?.cycle??Math.floor(seconds*1000/roundMs),
     income,perMinute:Object.fromEntries(Object.entries(income).map(([source,gold])=>[source,seconds?Math.round(gold*6000/seconds)/100:0])),
     firstPurchaseSeconds:Object.values(purchases)[0]?.seconds??null,
-    purchases,choices,fragments,uses:stats.uses,decisions:stats.decisions??{},pickups:stats.pickups??0,
+    purchases,choices,coupons,uses:stats.uses,decisions:stats.decisions??{},pickups:stats.pickups??0,
     quietSeconds:Math.round(stats.quietSeconds??0),idleSeconds:Math.round(stats.idleSeconds),
     captures:telemetry.captures.map(({owned,recent,opposedBy,...capture})=>capture.slot===slot?
       {...capture,owned,recent}:{...capture,opposedBy})};

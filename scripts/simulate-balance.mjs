@@ -1,4 +1,4 @@
-import { acquire, chooseReward, fragmentCap, fragmentValue, gather, goldOfferStep, newWallet, quote, settleHoldings } from '../src/economy.js';
+import { acquire, chooseReward, couponTerms, gather, newWallet, quote, settleHoldings } from '../src/economy.js';
 import { branches, byId, catalog } from '../src/catalog.js';
 import { duelRole, duelSpawns, roundMs, worldLimit } from '../src/duel-rules.js';
 import { eligibleGround, fixedLoot, wildCell, wildLoot } from '../src/loot-layout.js';
@@ -53,11 +53,11 @@ function buy(player,time){
 function chestChoice(player,rewards){
   const {wallet,plan}=player;
   if(!plan.length||wallet.gold<quote(wallet,plan[0]).cost*.55) return rewards[0];
-  const budget=plan.reduce((sum,id)=>sum+Math.floor(byId[id].cost*fragmentCap/fragmentValue),0);
-  const fragments=Math.min(rewards[1].value,Math.max(0,budget-wallet.fragments))*fragmentValue;
-  const voucher=Math.max(...plan.map(id=>goldOfferStep*Math.round(byId[id].cost*(rewards[2].value-wallet.voucher)/goldOfferStep)));
-  if(fragments>rewards[0].value&&fragments>=voucher) return rewards[1];
-  if(voucher>rewards[0].value&&!wallet.voucher) return rewards[2];
+  const offers=rewards.slice(1).map(reward=>{
+    const terms=couponTerms(wallet,reward);
+    return {reward,value:terms.cash+(plan.includes(reward.target)?terms.added:0)};
+  }).sort((a,b)=>b.value-a.value);
+  if(offers[0].value>rewards[0].value) return offers[0].reward;
   return rewards[0];
 }
 
@@ -185,8 +185,8 @@ function run(seed,map,styles,planIds){
   const edge=gross(players[0].wallet)-gross(players[1].wallet);
   lateLeader=edge===0?null:edge>0?0:1;
   for(const player of players){
-    const {income,purchases,choices,fragments}=player.wallet.stats;
-    routes[player.style].push({income,purchases,choices,fragments,planId:player.planId,
+    const {income,purchases,choices,coupons}=player.wallet.stats;
+    routes[player.style].push({income,purchases,choices,coupons,planId:player.planId,
       total:gross(player.wallet),higherIncome:player.seat===lateLeader,encounters});
   }
   return {encounters,flagEncounters,transfers,strategicCycles,maxIncomeGap,earlyLeader,lateLeader,sampled};

@@ -13,6 +13,13 @@ const anchor='  return {\n    startDuel(room,slot,own){';
 assert.ok(source.includes(anchor));
 const fixture=`
     globalThis.playtest={
+      ready:()=>session.state.started,
+      coupons(){
+        const rewards=[{kind:'gold',value:88},{kind:'coupon',target:'turbo',value:32},{kind:'coupon',target:'radar',value:28}];
+        session.reward(rewards[1]);
+        session.reward(rewards[1]);
+        menu.showChest({chestType:'ordinary',rewards});
+      },
       remotePlayers:()=>connectedOpponent.allPositions().map(at=>at.slot),
       fill(){
         session.credit(6000);
@@ -22,7 +29,7 @@ const fixture=`
       },
       relay(){
         const from=sitesById.vallon;
-        for(const id of ['vallon','charbonniers']) flags.sync(id,'player',session.state.seconds,1);
+        for(const id of ['vallon','tunnel']) flags.sync(id,'player',session.state.seconds,1);
         const point=relayAnchor(from);
         prepare(point.x,point.z,point.yaw);
         movement.visit(point.x,point.z,point.yaw,0);
@@ -82,8 +89,27 @@ try{
   const failures=[];
   page.on('pageerror',error=>failures.push(error.message));
   await page.goto(url);
+  await page.locator('[data-lobby-view=join]').click();
+  await page.locator('#duel-pasted-link').waitFor();
+  await page.locator('[data-lobby-view=create]').click();
+  await page.screenshot({path:'artifacts/accueil.png'});
   await page.locator('#enter').click();
   await page.locator('#field-compass').waitFor({state:'visible'});
+  await page.waitForFunction(()=>playtest.ready());
+  await page.evaluate(()=>playtest.coupons());
+  await page.getByText('Bon · Turbo',{exact:true}).waitFor();
+  assert.equal(await page.locator('#chest-choices .reward-choice').count(),3);
+  await page.screenshot({path:'artifacts/bons-coffre.png'});
+  await page.locator('#chest-close').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#skill-detail .coupon-callout').waitFor();
+  assert.match(await page.locator('#skill-detail .coupon-callout').textContent(),/−64 or/);
+  await page.locator('#atlas-close').click();
+  await page.keyboard.press('h');
+  await page.locator('#control-guide').waitFor();
+  assert.equal(await page.locator('#control-guide kbd').filter({hasText:'Échap'}).count(),1);
+  await page.screenshot({path:'artifacts/commandes.png'});
+  await page.locator('#atlas-close').click();
   await page.evaluate(()=>playtest.fill());
   await page.waitForFunction(()=>document.querySelector('#quickbar-next b')?.textContent==='2');
   assert.deepEqual(await page.locator('#quickbar kbd').allTextContents(),['1','2','3','4','5']);
@@ -123,15 +149,15 @@ try{
   await page.evaluate(()=>playtest.relay());
   const release=page.locator('#map-relay-confirm');
   assert.equal(await release.isDisabled(),true);
-  await page.getByRole('button',{name:'L’Abri des charbonniers',exact:true}).click();
+  await page.getByRole('button',{name:'La Gueule de Schiste',exact:true}).click();
   assert.equal(await release.isEnabled(),true);
-  assert.match(await page.locator('#map-relay-note').textContent(),/charbonniers.*\d+ m/);
+  assert.match(await page.locator('#map-relay-note').textContent(),/Schiste.*\d+ m/);
   await page.screenshot({path:'artifacts/relais.png'});
   await release.click();
   await page.locator('#atlas').waitFor({state:'hidden'});
   await page.getByText('Préparation du décollage',{exact:true}).waitFor({state:'visible'});
   await page.reload();
-  await page.locator('#duel-mode').selectOption('group');
+  await page.locator('[data-mode=group]').click();
   await page.locator('#duel-size').selectOption('3');
   await page.locator('#duel-nickname').fill('Hôte');
   await page.locator('#duel-create-form button[type=submit]').click();

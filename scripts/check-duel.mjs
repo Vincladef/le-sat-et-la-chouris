@@ -4,10 +4,10 @@ import { WebSocket } from 'ws';
 import server from '../server/duel.js';
 import { byId } from '../src/catalog.js';
 import { duelSpawns, duelVersion, groupProtectionMs, respawnPoint, roundMs } from '../src/duel-rules.js';
-import { allowsFlagDefense, flagAnchor, relayAnchor, sitesById, strategicBonuses, strategicFlag } from '../src/territory-rules.js';
+import { allowsFlagDefense, flagAnchor, relayAnchor, sitesById, strategicBonuses, strategicFlag, connectionCount } from '../src/territory-rules.js';
 import { newExpedition } from '../src/expedition.js';
 import { huntContact, soundBearing, withoutProximityBearing } from '../src/tracking.js';
-import { coinValues, flagIncome } from '../src/economy.js';
+import { acquire, chooseReward, coinValues, flagIncome, newWallet, quote } from '../src/economy.js';
 import { soundPerception } from '../src/sound-rules.js';
 import { fixedLoot } from '../src/loot-layout.js';
 import { regionalHeight } from '../src/regions.js';
@@ -106,6 +106,15 @@ async function capture(clients,slot,expected,final=false){
 try{
   assert.deepEqual([0,1,2,3,4,5,6,7,8,16].map(flagIncome),[0,80,140,180,200,212,220,228,232,232]);
   assert.deepEqual(Object.values(coinValues),[1,6,40]);
+  const savings=newWallet();
+  for(let i=0;i<2;i++) chooseReward(savings,{kind:'coupon',target:'sound',value:24});
+  chooseReward(savings,{kind:'coupon',target:'radar',value:12});
+  assert.equal(quote(savings,'sound').discount,48);
+  assert.equal(quote(savings,'turbo').discount,0);
+  savings.gold=500;
+  assert.equal(acquire(savings,'sound',12).discount,48);
+  assert.deepEqual(savings.coupons,{radar:12});
+  assert.ok(chooseReward(savings,{kind:'coupon',target:'sound',value:24}).cash>0);
   assert.equal(soundPerception({x:0,y:0,z:0},{x:69.5,y:0,z:0,kind:'walk'}),null);
   const extended=soundPerception({x:0,y:0,z:0},{x:120,y:0,z:0,kind:'walk'},2.5);
   assert.equal(extended.precision,'bearing');
@@ -150,10 +159,10 @@ try{
   await first.wait('loot-denied',event=>event.reason==='sync');
   await pose(first,second,first.point);
   first.send('loot',{id:chest.id,choice:1});
-  const fragments=await first.wait('economy',result=>result.receipt?.type==='reward');
-  assert.equal(fragments.wallet.fragments,chest.rewards[1].value);
-  assert.equal(fragments.wallet.gold,0);
-  assert.deepEqual(fragments.wallet.owned,[]);
+  const coupon=await first.wait('economy',result=>result.receipt?.type==='reward');
+  assert.equal(coupon.wallet.coupons.sound,chest.rewards[1].value);
+  assert.equal(coupon.wallet.gold,0);
+  assert.deepEqual(coupon.wallet.owned,[]);
   await second.wait('loot-taken',result=>result.id===chest.id);
   assert.equal(second.received.some(result=>result.type==='economy'),false);
   first.send('loot',{id:chest.id,choice:0});
@@ -189,7 +198,8 @@ try{
   const bought=await first.wait('economy',result=>result.request===2&&result.receipt?.type==='purchase');
   assert.equal(bought.wallet.owned[0],'sound');
   assert.ok(bought.receipt.cost<byId.sound.cost);
-  assert.equal(bought.wallet.fragments,fragments.wallet.fragments-bought.receipt.fragments);
+  assert.equal(bought.receipt.discount,coupon.wallet.coupons.sound);
+  assert.equal(bought.wallet.coupons.sound,undefined);
 
 
   const bait={x:first.point.x,z:first.point.z+130};
@@ -217,7 +227,7 @@ try{
   assert.equal(report.pickups,opening.filter(item=>item.kind==='coin').length);
   assert.equal(report.decisions['drapeau pris'],1);
   assert.equal(report.decisions.pickup,undefined);
-  assert.equal(report.choices.fragments,1);
+  assert.equal(report.choices.coupon,1);
 
   const phase=lobby.initialHunter===0?6:7;
   clock=lobby.starts+phase*roundMs+10;
@@ -362,7 +372,7 @@ try{
   assert.equal(soundBearing(0),Math.PI/2);
   const kit=newExpedition(42);
   const gear=['turbo','glider','binoculars','thermal','radar','sound','smoke','watch'];
-  kit.syncEconomy({revision:1,gold:0,owned:gear,voucher:0,fragments:0});
+  kit.syncEconomy({revision:1,gold:0,owned:gear,coupons:{}});
   assert.equal(kit.state.bar.length,7);
   assert.deepEqual(kit.nearbySlots(),[0,1,2,3,4]);
   kit.select(6);
@@ -377,7 +387,8 @@ try{
   await pose(holder,raider,holder.point);
   const clue=await holder.wait('tracking',packet=>packet.contacts.length>0);
   assert.ok(clue.contacts.every(contact=>contact.x===undefined&&contact.z===undefined&&contact.owner===undefined));
-  const valley=sitesById.vallon, shelter=sitesById.charbonniers;
+  const valley=sitesById.vallon, shelter=sitesById.tunnel;
+  assert.equal(connectionCount(id=>id===valley.id||id===shelter.id),0);
   async function standAt(actor,other,site){
     const at=flagAnchor(site);
     await travel(actor,other,at);
@@ -421,8 +432,8 @@ try{
   await travel(holder,raider,landing);
   holder.send('travel-start',{from:valley.id,to:shelter.id});
   await holder.wait('travel-denied');
-  console.log('OK · secteurs anonymes, reptation, conquête ennemie, alerte annulée, vol autorisé puis coupure du réseau.');
-  console.log('OK · salon à deux, fragments et choix exclusif, achats et prérequis, bruit graduel et leurre indiscernable, prime territoriale, reprise protégée, reconnexion, position recalée et achats/ramassages repris, normal à trois captures, mort subite, export des mesures.');
+  console.log('OK · secteurs anonymes, reptation, conquête ennemie, alerte annulée, vol autorisé puis refus après perte du drapeau.');
+  console.log('OK · salon à deux, bons ciblés et choix exclusif, achats et prérequis, bruit graduel et leurre indiscernable, prime territoriale, reprise protégée, reconnexion, position recalée et achats/ramassages repris, normal à trois captures, mort subite, export des mesures.');
 }finally{
   Date.now=realNow;
   for(const socket of sockets) socket.terminate();

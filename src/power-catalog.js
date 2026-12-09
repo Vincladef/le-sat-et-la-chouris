@@ -36,13 +36,16 @@ export function powerCatalog(navigation,host,choose,buy){
     function path({item,children}){
       const state=session.availability(item.id);
       const label=state==='owned'?'Acquis':state==='locked'?'Verrouillé':state==='available'?'Achetable':'Or insuffisant';
-      const price=state==='owned'?'✓ Acquis':session.price(item.id)+' or';
+      const offer=session.offer(item.id);
+      const price=state==='owned'?'✓ Acquis':offer.cost+' or';
+      const coupon=state!=='owned'&&offer.discount?'<del>'+offer.base+'</del> ':'';
+
       const prerequisite=state==='locked'?' · '+byId[item.requires].name+' requis':'';
       return '<div class="catalog-path"><button type="button" class="power-card" data-skill="'+item.id+'" data-state="'+state+
         '" aria-pressed="'+(item.id===selected)+'" aria-label="'+item.name+' · '+label+prerequisite+
         (state==='owned'?'':' · '+price)+'">'+
         '<span class="power-art">'+icon(item.id,78)+'</span><strong>'+item.name+'</strong>'+
-        '<span class="power-card-meta">'+price+'</span></button>'+
+        '<span class="power-card-meta">'+coupon+price+'</span></button>'+
         (children.length?'<div class="catalog-followups'+(children.length>1?' fork':'')+'" style="--first-rows:'+
           pathShape(children[0]).rows+';--last-rows:'+pathShape(children.at(-1)).rows+'">'+
           children.map(child=>'<div class="catalog-successor" data-from="'+item.id+'" data-link="'+

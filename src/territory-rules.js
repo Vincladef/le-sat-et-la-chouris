@@ -19,14 +19,8 @@ export const sitesById=Object.fromEntries(sites.map(site=>[site.id,site]));
 export const connectionCount=owns=>connections.filter(([a,b])=>owns(a)&&owns(b)).length;
 export const connectionIncome=count=>Math.min(count,territoryTuning.connectionCap)*territoryTuning.connectionValue;
 
-export function reachableTerritories(from,owns){
-  if(!owns(from)) return new Set();
-  const seen=new Set([from]);
-  for(const id of seen) for(const [a,b] of connections){
-    if(a===id&&owns(b)) seen.add(b);
-    if(b===id&&owns(a)) seen.add(a);
-  }
-  return seen;
+export function relayDestinations(from,owns){
+  return new Set(owns(from)?Object.keys(sitesById).filter(owns):[]);
 }
 
 // Footings are shared by the rendered flag and the authoritative reach check.

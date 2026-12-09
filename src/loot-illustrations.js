@@ -98,6 +98,12 @@ const pictures={
   coin:['brass',coin], collector:['brass',([a,b,c,d])=>coin([a,b,c,d])+shape('m46 50 4 7 8 2-7 5-2 6-5-5-7-2 6-5z',c)],
   saving:['moss',([a,b,c,d])=>coin([a,b,c,d])+shape('m42 45 20-1 2 17-19 5z',c)+pen('m49 56 9-4m-9-4 1 1m7 10 1 1',d,2.4)],
   fragments:['brass',([a,b,c,d])=>shape('M9 35l12-17 13 8 1 19-17 11z',b)+shape('M27 29l13-21 17 10-4 23-19 6z',c)+shape('M38 43l17-10 10 14-9 13-16-5z',b)+pen('M21 19l2 20-6 14m6-14 10 5m7-35 3 19 13-10M43 28l-8 17m20-11-3 15 11-2m-11 2 4 9',d,1.8)],
+  sat:['flame',([a,b,c,d])=>shape('M14 37 10 10l21 13 12-1L61 8l-1 29-8 20-17 8-18-11z',b)+
+    shape('m13 16 15 13-9 5z',d)+shape('m57 16-14 14 12 4z',d)+shape('m14 43 21 5 25-8-12 17-13 6-14-10z',c)+
+    pen('m23 39 8 3m10 0 8-4m-19 9 5 5 5-6m-19 3-10-3m11 7-10 2m39-9 11-4m-12 9 10 1M45 25l4 4m-7-2 5 5',ink,2.2)],
+  chouris:['water',([a,b,c,d])=>ellipse(22,21,14,15,b)+ellipse(49,19,15,15,b)+ellipse(22,21,8,9,d)+ellipse(49,19,9,10,d)+
+    shape('M16 31 30 21l17 4 9 14-7 12-14 13-16-12-5-13z',b)+shape('m18 39 18 10 17-12-5 14-13 11-14-11z',c)+
+    ellipse(26,38,2.6,4,d)+ellipse(43,36,2.6,4,d)+ellipse(35,51,5,3,d)+pen('m23 50-16-5m18 9-15 2m34-7 17-8m-14 12 14-1m-28 3 3 3 5-4',ink,1.8)],
   voucher:['brass',([a,b,c,d])=>shape('m9 20 48-9 9 10q-13 4-1 13l-6 17-44 10-7-12q12-5 1-12z',b)+shape('m16 23 40-8 4 5-6 12 4 9-3 6-36 8-4-6 6-11z',c)+pen('M38 20l5 26m-21-13 12-2m-11 8 11-2m-9 7 9-2m11-7 7-7',d,1.8)],
   chest:['brass',chest], stamina:['moss',p=>vial(p,c=>cross(c))],
   jump:['water',p=>boot(p,true)],
@@ -151,4 +157,3 @@ export function illustratedIcon(id,size){
   const [inkset,draw]=picture;
   return '<svg class="illustration" aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 72 72" fill="none">'+draw(colors[inkset])+'</svg>';
 }
-

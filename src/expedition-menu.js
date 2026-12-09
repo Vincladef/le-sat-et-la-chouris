@@ -1,7 +1,8 @@
 import { branches, byId, catalog, chestTypes, typeNames } from './catalog.js';
-import { formatGold, fragmentCashValue, fragmentValue, testGoldAmount, voucherExchange } from './economy.js';
+import { couponTerms, formatGold, testGoldAmount } from './economy.js';
 import { renderBar } from './field-hud.js';
 import { icon } from './game-art.js';
+import { renderControls } from './field-guide.js';
 import { powerCatalog } from './power-catalog.js';
 
 const $=selector=>document.querySelector(selector);
@@ -10,11 +11,12 @@ const statusNames={available:'Disponible',owned:'Acquis',poor:'Or insuffisant',l
 export function expeditionMenu(map,getSession,actions) {
   const panel=$('#atlas'), chest=$('#chest-dialog');
   const nav=$('#menu-tabs'), shopFeedback=$('#shop-feedback');
+  renderControls($('#control-guide'));
   const skillList=$('#skill-nodes'), detail=$('#skill-detail'), powers=$('#powers-view');
   const mobileCatalogue=matchMedia('(max-width:760px)');
   const items=$('#inventory-items'), slots=$('#inventory-slots'), equipHelp=$('#equip-help');
   const choices=$('#chest-choices'), confirm=$('#confirm-expedition');
-  const fragmentStock=$('#fragment-stock'), fragmentLedger=$('#menu-fragments');
+  const couponStock=$('#coupon-stock'), couponLedger=$('#menu-coupons');
   const packInfo=$('#inventory-detail');
   const testResult=$('#test-gold-result');
   let economyKey='';
@@ -67,9 +69,8 @@ export function expeditionMenu(map,getSession,actions) {
     detail.innerHTML='<button class="catalog-back" type="button">← Toutes les cartes</button><div class="detail-title">'+icon(item.id,58)+'<div><span>'+typeNames[item.type]+'</span><h3>'+item.name+'</h3></div></div>'+
       '<p>'+item.description+'</p>'+
       (stats.length?'<dl>'+stats.map(([a,b])=>'<div><dt>'+a+'</dt><dd>'+b+'</dd></div>').join('')+'</dl>':'')+
-      (session.state.voucher?'<p class="discount-note">Bon actif · −'+Math.round(session.state.voucher*100)+' % sur le prochain achat.</p>':'')+
-      (availability!=='owned'&&session.state.fragments?'<label class="fragment-option"><input id="spend-fragments" type="checkbox" '+(session.state.spendFragments?'checked':'')+
-        '> Utiliser les fragments'+(discount.fragments?' · '+discount.fragments+' pour −'+discount.fragments*fragmentValue+' or':'')+'</label>':'')+
+      (availability!=='owned'&&discount.discount?'<div class="coupon-callout">'+icon('voucher',28)+
+        '<div><strong>−'+formatGold(discount.discount)+' or</strong> <del>'+formatGold(discount.base)+' or</del><br>Bon appliqué automatiquement</div></div>':'')+
       '<div class="detail-actions"><span class="state-label" data-state="'+availability+'">'+stateText(item,session)+'</span>'+
       (availability==='owned'?'<button class="primary-action" type="button" data-pack="'+item.id+'">'+
         (assigned<0?'Équiper':'Équipé · '+(assigned+1))+'</button>':
@@ -161,25 +162,27 @@ export function expeditionMenu(map,getSession,actions) {
   function confirmReward(spec){
     const session=getSession();
     if(spec.kind==='gold') return {title:spec.value+' or',icon:'coin',note:'Ajoutés immédiatement à ton solde.',kind:'Or'};
-    if(spec.kind==='fragments') return {title:spec.value+' fragments',icon:'fragments',kind:'Investissement',
-      note:'Jusqu’à '+spec.value*fragmentValue+' or de remise, répartis sur tes futurs achats.'};
-    const percent=Math.round(spec.value*100);
-    return session.state.voucher>=spec.value?
-      {title:voucherExchange(spec.value)+' or',icon:'coin',note:'Ton bon actuel est au moins aussi avantageux.',kind:'Compensation'}:
-      {title:'Bon de −'+percent+' %',icon:'voucher',note:'Appliqué à ton prochain achat, en plus des fragments.',kind:'Prochain achat'};
+    const {added,total,cash}=couponTerms(session.state,spec), item=byId[spec.target];
+    if(!added) return {title:formatGold(cash)+' or',icon:'coin',note:'La remise pour '+item.name+' est déjà au maximum ou la compétence est acquise.',kind:'Compensation'};
+    return {title:'−'+formatGold(added)+' or',icon:item.id,kind:'Bon · '+item.name,
+      note:'Pour '+item.name+' uniquement. '+(total>added?'Ta remise cumulée atteint '+formatGold(total)+' or.':'Ce bon se cumule avec les suivants.')+(cash?' +'+formatGold(cash)+' or pour le surplus.':'')};
   }
 
   function refreshEconomy(force=false){
     if(!panel.open&&!force) return;
-    const session=getSession(), {fragments,gold,voucher}=session.state;
-    const key=[fragments,gold,voucher,session.state.owned.size,session.state.spendFragments].join('/');
+    const session=getSession(), {gold,coupons}=session.state;
+    const key=JSON.stringify([gold,coupons,session.state.owned.size]);
     if(!force&&key===economyKey) return;
     economyKey=key;
-    fragmentLedger.hidden=!fragments;
-    fragmentLedger.querySelector('strong').textContent=fragments;
-    fragmentStock.hidden=!fragments;
-    fragmentStock.firstElementChild.textContent=fragments+' fragments · '+fragments*fragmentValue+' or de remise';
-    fragmentStock.lastElementChild.textContent='Convertir en '+fragments*fragmentCashValue+' or';
+    const offers=Object.entries(coupons);
+    couponLedger.hidden=!offers.length;
+    couponLedger.querySelector('strong').textContent=offers.length;
+    couponStock.hidden=!offers.length;
+    couponStock.replaceChildren(...offers.map(([id,value])=>{
+      const row=document.createElement('span');
+      row.innerHTML=icon(byId[id].id,22)+byId[id].name+' <b>−'+formatGold(value)+' or</b>';
+      return row;
+    }));
     if(tab==='skills'&&!force) renderSkills();
   }
 
@@ -223,14 +226,6 @@ export function expeditionMenu(map,getSession,actions) {
     const purchase=event.target.closest('[data-buy]');
     if(purchase) purchaseSkill(purchase.dataset.buy);
   });
-  detail.addEventListener('change',event=>{
-    if(event.target.id!=='spend-fragments') return;
-    getSession().state.spendFragments=event.target.checked;
-    refreshEconomy();
-    detail.querySelector('#spend-fragments')?.focus({preventScroll:true});
-  });
-  $('#fragment-exchange').addEventListener('click',()=>actions.exchange());
-
   function purchaseSkill(id){
     if(!actions.buy(id)) return false;
     return true;
@@ -336,4 +331,3 @@ export function expeditionMenu(map,getSession,actions) {
     reset(){shopFeedback.textContent='';held=null;showDetails();chosen='turbo';paths.reset();testResult.textContent='';render();},
   };
 }
-

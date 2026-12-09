@@ -20,7 +20,7 @@
   <main id="intro" aria-labelledby="title">
     <h1 id="title">Le sat <span>et la</span><br><em>chouris</em></h1>
     <section id="duel-lobby" aria-labelledby="duel-title">
-      <h2 id="duel-title">Hall des duels</h2>
+      <h2 id="duel-title">La chasse s’ouvre</h2>
       <p id="duel-status" role="status" hidden></p>
       <div id="duel-profile"><label for="duel-nickname">Pseudo</label><input id="duel-nickname" type="text" maxlength="20" autocomplete="nickname" placeholder="Ton nom en duel"></div>
       <section id="duel-invitation" hidden aria-label="Invitation">
@@ -28,15 +28,24 @@
         <button id="duel-accept" type="button" class="primary-action">Rejoindre le salon</button>
       </section>
       <div id="duel-actions">
-        <section class="hall-list" aria-labelledby="duel-public-title">
+        <nav class="lobby-navigation" aria-label="Multijoueur">
+          <button type="button" data-lobby-view="create" aria-pressed="true" aria-controls="duel-create-form">Créer une partie</button>
+          <button type="button" data-lobby-view="join" aria-pressed="false" aria-controls="duel-join-view">Rejoindre une partie</button>
+        </nav>
+        <section id="duel-join-view" class="hall-list" hidden aria-labelledby="duel-public-title">
           <div class="hall-heading"><h3 id="duel-public-title">Parties publiques</h3><button id="duel-refresh" type="button" aria-label="Actualiser les parties">↻</button></div>
           <div id="duel-public-list"><p>Recherche des parties…</p></div>
+          <form id="duel-join-form"><label for="duel-pasted-link">Tu as reçu un lien ?</label><div><input id="duel-pasted-link" type="url" required placeholder="Colle le lien d’invitation"><button type="submit">Rejoindre</button></div></form>
         </section>
         <form id="duel-create-form">
+          <fieldset class="lobby-modes" aria-label="Mode de jeu">
+            <label data-mode="normal"><input type="radio" name="mode" value="normal" checked><span class="mode-art"></span><strong>Duel</strong><small>2 joueurs<br>3 captures</small></label>
+            <label data-mode="sudden"><input type="radio" name="mode" value="sudden"><span class="mode-art"></span><strong>Mort subite</strong><small>2 joueurs<br>1 capture</small></label>
+            <label data-mode="group"><input type="radio" name="mode" value="group"><span class="mode-art"></span><strong>En groupe</strong><small>3 à 8 joueurs<br>3 captures</small></label>
+          </fieldset>
+          <p id="duel-mode-summary">Traque ton adversaire. Les rôles s’inversent à chaque capture ou après 3 min.</p>
           <label for="duel-room-name">Nom du salon</label>
           <input id="duel-room-name" type="text" maxlength="36" placeholder="Duel des Grands Pins" autocomplete="off">
-          <label for="duel-mode">Mode de duel</label>
-          <select id="duel-mode"><option value="normal">Duel normal · 3 captures</option><option value="sudden">Mort subite · 1 capture</option><option value="group">Chasse en groupe · 3 captures</option></select>
           <label id="duel-size-label" for="duel-size" hidden>Nombre de joueurs</label>
           <select id="duel-size" hidden>
             <option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option>
@@ -46,12 +55,16 @@
         </form>
       </div>
       <section id="duel-room" hidden aria-label="Salon en ligne">
-        <p id="duel-rules"></p>
+        <p id="duel-rules"></p><p id="duel-room-summary"></p>
+        <div class="room-presence"><strong id="duel-occupancy"></strong><span id="duel-ready-count"></span></div>
+        <div id="duel-countdown" hidden><span>Départ</span><strong></strong><i></i></div>
         <ul id="duel-seats" aria-label="Présence et préparation des joueurs"></ul>
         <button id="duel-ready" type="button" class="primary-action" aria-pressed="false">Prêt</button>
         <button id="duel-enter" type="button" class="primary-action" hidden>Reprendre le duel</button>
-        <button id="duel-copy" type="button">Copier le lien d’invitation</button>
-        <input id="duel-invite" aria-label="Lien d’invitation" type="url" readonly hidden>
+        <div class="invite-strip">
+          <label for="duel-invite">Lien d’invitation</label>
+          <div><input id="duel-invite" type="url" readonly><button id="duel-copy" type="button">Copier</button></div>
+        </div>
         <button id="duel-leave" type="button">Quitter le salon</button>
       </section>
       <footer id="practice-link">
@@ -78,11 +91,13 @@
   <section id="game-hud" hidden aria-label="Informations de l’expédition">
     <div id="field-compass" aria-label="Boussole de traque"><canvas width="640" height="76"></canvas><output hidden></output></div>
     <button id="capture-prompt" type="button" hidden><strong>Attraper la chouris</strong><kbd>Clic gauche</kbd></button>
-    <output id="holdings-ledger"></output>
+    <dl id="holdings-ledger" aria-label="Revenus territoriaux"><div><dt>Patrimoine</dt><dd id="estate-value"></dd></div><div><dt>Toutes les 10 s</dt><dd id="income-value"></dd></div><div><dt>À l’inversion</dt><dd id="dividend-value"></dd></div></dl>
     <button id="territory-alert" type="button" hidden><strong>Ton territoire est attaqué</strong><span></span><progress max="1"></progress></button>
     <div id="gold-ledger"><span id="gold-icon" aria-hidden="true"></span><strong id="gold-value">0</strong><span>or</span><span id="gold-gain" aria-hidden="true"></span></div>
     <div id="cycle-clock" data-role="chouris">
-      <span id="cycle-role">Chouris</span><strong id="cycle-time">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small>
+      <span id="role-art" aria-hidden="true"></span>
+      <div class="role-copy"><span id="cycle-role">Chouris</span><b id="role-objective">Échappe au Sat</b><small id="current-hunter" hidden></small></div>
+      <div class="role-timer"><strong id="cycle-time" aria-label="Temps avant inversion">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small></div>
       <button type="button" id="group-score-toggle" aria-controls="group-scores" aria-expanded="false" title="Classement · Tab" hidden>Classement</button>
       <ol id="group-scores" aria-label="Classement des captures" hidden></ol>
     </div>
@@ -92,7 +107,8 @@
       <div id="menu-shortcuts">
         <button id="mini-out" type="button" aria-label="Dézoomer la mini-carte" title="Dézoomer · touche −">−</button>
         <button id="mini-in" type="button" aria-label="Zoomer la mini-carte" title="Zoomer · touche +">+</button>
-        <button id="open-inventory" type="button">Inventaire <kbd>E</kbd></button>
+        <button id="open-inventory" type="button">Sac <kbd>E</kbd></button>
+        <button id="open-controls" type="button">Aide <kbd>H</kbd></button>
       </div>
     </div>
     <div id="throw-power" role="meter" aria-label="Puissance du lancer" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
@@ -114,9 +130,11 @@
       <div id="equipped-name" aria-live="polite"></div>
     </div>
     <button id="world-interaction" type="button" hidden><kbd>Clic</kbd><span></span></button>
-    <div id="field-note"><span></span><p>Suis les pièces jusqu’au coffre sur le sentier.</p></div>
+    <div id="field-note" role="status" hidden><span aria-hidden="true"></span><div><strong></strong><p></p></div></div>
+    <output id="capture-shield" hidden></output><output id="territory-payout" role="status" hidden></output>
+    <div id="capture-event" role="status" hidden><span aria-hidden="true"></span><strong></strong></div>
     <div id="game-toast" role="status" hidden></div>
-    <div id="inversion-flash" aria-live="assertive" hidden></div>
+    <div id="inversion-flash" role="status" hidden><i aria-hidden="true"></i><span>Inversion</span><strong></strong></div>
     <div id="binocular-view" hidden aria-hidden="true"><span></span></div>
     <div id="optics-target" hidden aria-hidden="true"><svg viewBox="0 0 24 40"><path d="M12 2a4 4 0 0 0 0 8 4 4 0 0 0 0-8Zm-5 10 10 0 4 13-4 1-3-7v18h-4V19l-3 7-4-1z"/></svg></div>
     <div id="smoke-view" hidden aria-hidden="true"></div>
@@ -139,7 +157,7 @@
       <button type="button" data-tab="map">Carte <kbd>M</kbd></button>
       <button type="button" data-tab="settings">Paramètres</button>
       <button type="button" data-tab="controls">Commandes <kbd>H</kbd></button>
-      <output id="menu-fragments" aria-label="Fragments disponibles" hidden><span aria-hidden="true">◆</span> <strong>0</strong><small>frag.</small></output>
+      <output id="menu-coupons" aria-label="Équipements avec un bon" hidden><span aria-hidden="true">◇</span> <strong>0</strong><small> bons</small></output>
       <output id="menu-gold" aria-label="Or disponible"><span></span><strong>0</strong><small>or</small></output>
     </nav>
     <div class="atlas-body" data-panel="map" hidden>
@@ -182,7 +200,10 @@
           <span><i class="legend-road"></i> Sentiers</span>
           <span><i class="legend-water"></i> Eaux</span>
           <span><i class="legend-here"></i> Ta position</span>
-          <span><i class="legend-flag neutral"></i> Drapeau neutre</span><span><i class="legend-flag player"></i> À toi</span><span><i class="legend-flag rival"></i> Adversaire</span>
+          <span><i class="legend-flag neutral"></i> Drapeau neutre</span><span><i class="legend-flag player"></i> À toi</span><span><i class="legend-flag rival"></i> Autre propriétaire</span>
+          <span><i class="legend-flag strategic"></i> Territoire stratégique</span><span><i class="legend-link"></i> Liaison active</span>
+          <span><i class="legend-area"></i> Zone de renseignement</span><span><i class="legend-destination"></i> Destination</span>
+          <p>Un drapeau rapporte de l’or. Deux villages voisins que tu contrôles ajoutent un bonus. Leurs relais permettent de voler gratuitement entre tous tes villages.</p>
         </div>
         <div class="atlas-navigation">
           <span id="atlas-extent"></span>
@@ -205,24 +226,12 @@
           <p id="equip-help"></p>
         </section>
         <div class="pack-spread">
-          <section class="pack-stock"><div id="fragment-stock" hidden><strong></strong><button id="fragment-exchange" type="button"></button></div><div id="inventory-items"></div></section>
+          <section class="pack-stock"><div id="coupon-stock" aria-label="Bons de réduction ciblés" hidden></div><div id="inventory-items"></div></section>
           <aside id="inventory-detail" aria-live="polite"></aside>
         </div>
     </section>
     <section data-panel="controls" id="controls-panel" hidden>
-      <dl class="control-list">
-        <div><dt>Se déplacer</dt><dd><kbd>ZQSD</kbd> <kbd>WASD</kbd> ou flèches</dd></div>
-        <div><dt>Sauter / franchir</dt><dd><kbd>Espace</kbd></dd></div>
-        <div><dt>Activer / couper le sprint</dt><dd><kbd>Maj</kbd></dd></div>
-        <div><dt>S’accroupir</dt><dd><kbd>C</kbd> au sol</dd></div>
-        <div><dt>Ramper / se relever</dt><dd><kbd>X</kbd></dd></div>
-        <div><dt>Glisser / plonger</dt><dd><kbd>C</kbd></dd></div>
-        <div><dt>Utiliser / interagir / prendre un drapeau</dt><dd><kbd>Clic gauche</kbd></dd></div>
-        <div><dt>Attraper la chouris quand le réticule s’ouvre</dt><dd><kbd>Clic gauche</kbd></dd></div>
-        <div><dt>Sélectionner un équipement</dt><dd><kbd>1–9</kbd> pour les raccourcis · molette pour toute la barre</dd></div>
-        <div><dt>Inventaire · Carte</dt><dd><kbd>E</kbd> <kbd>M</kbd></dd></div>
-        <div><dt>Zoom de la mini-carte</dt><dd><kbd>+</kbd> <kbd>−</kbd></dd></div>
-      </dl>
+      <div id="control-guide"></div>
     </section>
     <div data-panel="settings" id="settings-panel" hidden>
       <label>Sensibilité de la souris <input id="look-speed" type="range" min=".45" max="1.85" step=".05" value="1"></label>
@@ -242,7 +251,7 @@
   </dialog>
   <dialog id="power-choice" aria-labelledby="power-choice-title"><h2 id="power-choice-title"></h2><div id="power-options"></div><button id="power-choice-close" type="button">Annuler</button></dialog>
   <dialog id="expedition-end" aria-labelledby="expedition-end-title">
-    <h2 id="expedition-end-title"></h2><p id="expedition-end-note"></p>
+    <span id="end-illustration" aria-hidden="true"></span><h2 id="expedition-end-title"></h2><p id="expedition-end-note"></p>
     <button id="duel-export" type="button" hidden>Exporter le bilan du duel</button>
     <button id="expedition-restart" type="button" class="primary-action">Retour au lobby</button>
   </dialog>

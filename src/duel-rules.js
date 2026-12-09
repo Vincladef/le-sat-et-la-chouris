@@ -1,5 +1,5 @@
 export const roundMs=180_000;
-export const duelVersion=8;
+export const duelVersion=9;
 export const modes={normal:{label:'Duel normal',captures:3},sudden:{label:'Mort subite',captures:1},group:{label:'Chasse en groupe',captures:3}};
 export const respawnProtectionMs=12_000;
 export const groupProtectionMs=5_000;

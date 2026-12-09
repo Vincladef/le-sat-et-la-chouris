@@ -180,8 +180,8 @@ export function atlas(movement,prepare,actions) {
         ink.strokeStyle='#ffe0a2';ink.lineWidth=3.4;ink.stroke();ink.restore();
       }else relayNote.textContent=chosen.id===relay.origin?
         reachable.size>1?'Sélectionne un relais bleu sur la carte.':
-          reachable.size?'Conquiers un territoire relié pour voyager.':'Conquiers le territoire du relais de départ.':
-        'Ce relais est hors de ta chaîne de territoires.';
+          reachable.size?'Conquiers un autre territoire pour voyager.':'Conquiers le territoire du relais de départ.':
+        'Tu dois contrôler les drapeaux de départ et d’arrivée.';
     }
     if(soundPoint){
       const [x,z]=project(soundPoint.x,soundPoint.z);

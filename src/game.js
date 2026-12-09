@@ -1,12 +1,12 @@
 import { coinValues, territorialIncome, testGoldAmount } from './economy.js';
-import { connectionCount, flightPoint, reachableTerritories, relayAnchor, relayFlight, sitesById, strategicFlag, strategicReward, territoryTuning } from './territory-rules.js';
+import { connectionCount, flightPoint, relayDestinations, relayAnchor, relayFlight, sitesById, strategicFlag, strategicReward, territoryTuning } from './territory-rules.js';
 import { atlas } from './atlas.js';
 import { byId } from './catalog.js';
 import { newExpedition } from './expedition.js';
 import { expeditionMenu } from './expedition-menu.js';
 import { fieldHud } from './field-hud.js';
 import { fieldSkills } from './field-skills.js';
-import { fieldAudio } from './game-art.js';
+import { fieldAudio, icon } from './game-art.js';
 import { lootWorld } from './loot-world.js';
 import { territoryFlags } from './territory-flags.js';
 import { soloRival } from './rival.js';
@@ -127,7 +127,6 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     alert:id=>{destination=id;openMenu('map');}});
   const menu=expeditionMenu(map,state,{
     closeMenu,closeChest,claim,buy,reset,backToLobby,
-    exchange(){if(onlineRound) return connectedOpponent.exchange();const gold=session.exchange();drain();return !!gold;},
     allowPractice:()=>!onlineRound,
     testGold:()=>{
       if(onlineRound||session.state.result) return undefined;
@@ -209,7 +208,6 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     cancelUse();
     world.clearPreview();
     unzoom();
-    hud.done();
     audio.play('chest');
     movement.pause(false);
     menu.showChest(entity);
@@ -240,7 +238,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   function buy(id) {
     if(onlineRound){
       if(session.availability(id)!=='available'||connectedOpponent.walletBusy()) return false;
-      if(!connectedOpponent.buy(id,session.state.spendFragments)){
+      if(!connectedOpponent.buy(id)){
         menu.purchaseNotice('La boutique attend la connexion au duel.');
         return false;
       }
@@ -459,15 +457,15 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   function chooseRelay(relay){
     if(flights.has(seat)) return;
     openMenu('map');
-    map.planRelay(relay.id,()=>reachableTerritories(relay.id,flags.controls),id=>{
+    map.planRelay(relay.id,()=>relayDestinations(relay.id,flags.controls),id=>{
       const current=movement.location();
-      if(flights.has(seat)||!reachableTerritories(relay.id,flags.controls).has(id)||
+      if(flights.has(seat)||!relayDestinations(relay.id,flags.controls).has(id)||
         Math.hypot(current.x-relay.x,current.z-relay.z)>territoryTuning.relayReach+1) return false;
       if(onlineRound){
         if(!connectedOpponent.travel(relay.id,id)) return false;
       }else{
         const to=relayAnchor(sitesById[id]);
-        flights.set(seat,{...relayFlight(relay,to,Date.now()),slot:seat,status:'preparing',destination:id});
+        flights.set(seat,{...relayFlight(relay,to,Date.now()),slot:seat,status:'preparing',origin:relay.id,destination:id});
         hud.note('Préparation du décollage','cycle');
       }
       closeMenu();
@@ -543,7 +541,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           }
           break;
         case 'reward':
-          hud.note(entry.spec.kind==='fragments'?'+'+entry.spec.value+' fragments d’équipement':'Récompense reçue','chest');
+          hud.note(entry.spec.added?'Bon '+byId[entry.spec.target].name+' · −'+entry.spec.added+' or':'+ '+(entry.spec.cash??entry.spec.value)+' or',entry.spec.added?'voucher':'coin');
           audio.play('take');
           break;
         case 'purchase':
@@ -570,7 +568,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
         case 'inversion': {
           skills.inversion();
           const group=session.state.group;
-          hud.flip(group&&entry.role!=='sat'?group.names[group.hunter]+' devient le Sat':entry.role==='sat'?'Sat':'Chouris');
+          hud.flip(group&&entry.role!=='sat'?group.names[group.hunter]+' devient le Sat':entry.role==='sat'?'Tu deviens le Sat':'Tu deviens une Chouris',entry.role);
           audio.play(entry.role==='sat'?'hunt':'hunted');
           break;
         }
@@ -580,6 +578,9 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           if(context.open) context.close();
           if(menu.chest.open){world.closeChest();menu.chest.close();}
           const group=session.state.group;
+          end.dataset.outcome=entry.won?'won':'lost';
+          document.querySelector('#end-illustration').innerHTML=icon(entry.won?'sat':'chouris',92);
+          audio.play(entry.won?'victory':'defeat');
           document.querySelector('#expedition-end-title').textContent=group?
             (entry.won?'Tu remportes la chasse':group.names[group.winner]+' remporte la chasse'):
             (entry.won?'Capture réussie':'Le sat t’a attrapé');
@@ -691,7 +692,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     },
     walletDenied(reason){
       const message=({funds:'Or insuffisant.',locked:'Acquiers d’abord le prérequis.',owned:'Équipement déjà acquis.',
-        waiting:'La boutique ouvre au début du duel.',empty:'Aucun fragment à convertir.',busy:'Patiente un instant puis réessaie.',
+        waiting:'La boutique ouvre au début du duel.',busy:'Patiente un instant puis réessaie.',
         offline:'Connexion interrompue. Ton solde sera resynchronisé.',timeout:'La boutique attendait le serveur. Tu peux réessayer.',
         service:'La boutique est temporairement indisponible. Réessaie dans un instant.'})[reason]??'Achat indisponible.';
       menu.purchaseNotice(message);
@@ -752,7 +753,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     },
     spotlight,
     isOpponentFlying:slot=>flights.get(slot)?.status==='flying',
-    denyTravel(){feedback('Relais indisponible · vérifie la chaîne et les environs','cycle');},
+    denyTravel(){feedback('Relais indisponible · vérifie les deux drapeaux et les environs','cycle');},
     receiveTravel(flight,slot){
       const own=flight.slot===slot;
       if(flight.status==='preparing'||flight.status==='flying'){
@@ -761,7 +762,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
         if(own&&flight.status==='flying'){cancelUse();skills.stopView();unzoom();audio.play('wind',.64);}
       }else{
         flights.delete(flight.slot);
-        if(own&&flight.at){landRelay(flight.at);hud.note(flight.status==='returned'?'Chaîne coupée · retour au relais':'Arrivée au relais','cycle');}
+        if(own&&flight.at){landRelay(flight.at);hud.note(flight.status==='returned'?'Drapeau perdu · retour au relais':'Arrivée au relais','cycle');}
         else if(own){movement.observe(null);hud.note('Décollage interrompu','cycle');}
       }
     },
@@ -829,7 +830,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       if(flags.strategic()?.id!==objective.id){
         flags.updateObjective(session.state.seed,session.state.cycle);
         const next=strategicFlag(session.state.seed,session.state.cycle+1);
-        document.querySelector('#strategic-atlas').textContent=objective.name+' · +'+strategicReward+' or à l’inversion. Puis '+next.name+'.';
+        document.querySelector('#strategic-atlas').textContent=objective.name+' · jusqu’à +'+strategicReward+' or à l’inversion. Prochain objectif '+next.name+'.';
       }
       flags.step(session.state.seconds,movement.location(),canUse()&&!movement.observer(),rival.position());
       const view=movement.view();
@@ -837,9 +838,10 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       const transportTime=onlineRound?connectedOpponent.serverTime():Date.now();
       const flight=flights.get(seat);
       if(flight&&!onlineRound){
-        if(flight.status==='preparing'&&Math.hypot(flying.x-flight.from.x,flying.z-flight.from.z)>territoryTuning.relayReach+1){
+        const owned=flags.controls(flight.origin)&&flags.controls(flight.destination);
+        if(flight.status==='preparing'&&(!owned||Math.hypot(flying.x-flight.from.x,flying.z-flight.from.z)>territoryTuning.relayReach+1)){
           flights.delete(seat);hud.note('Décollage interrompu','cycle');
-        }else if(transportTime>=flight.arrive){flights.delete(seat);landRelay(flight.to);}
+        }else if(transportTime>=flight.arrive){flights.delete(seat);landRelay(owned?flight.to:flight.from);}
         else if(transportTime>=flight.depart) flight.status='flying';
       }
       if(flights.get(seat)?.status==='flying'){
@@ -856,6 +858,8 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       for(const [id,mark] of disputed) if(mark.end<seconds) disputed.delete(id);
       const mapMarks=[...mapIntel(marks,nearby),...territories,...disputed.values()];
       hud.update(world,zoom,charge?chargePower(now):null,skills,flags,{capture:!!captureTarget(),view,territories,destination,relay:nearRelay(),
+        protection:protectionUntil-seconds,practice:!onlineRound&&!trainingToggle.checked,
+        sound:marks.some(mark=>mark.sound&&mark.source==='rival'&&mark.end>seconds),
         clues:search.clues(view,marks,seconds,skills.jammed()||skills.opticsBlocked(),!!session.state.group),mapMarks});
       if(menu.panel.open&&menu.tab()==='map'&&now-atlasTime>110){
         map.signals(mapMarks,seconds);
