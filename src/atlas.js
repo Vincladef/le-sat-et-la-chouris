@@ -146,7 +146,8 @@ export function atlas(movement,prepare,actions) {
       pins[i].toggleAttribute('data-relay-locked',!!relay&&relay.origin!==site.id&&!reachable.has(site.id));
       pins[i].toggleAttribute('data-relay-open',!!relay&&relay.origin!==site.id&&reachable.has(site.id));
       pins[i].toggleAttribute('data-strategic',!!flag?.strategic);
-      pins[i].title=site.name+(flag?.strategic?' · Objectif stratégique':flag?.owner==='player'?' · Allié':flag?.owner==='rival'?' · Adverse':' · Neutre');
+      pins[i].title=site.name+(flag?.strategic?' · Objectif stratégique':'')+
+        (flag?.ownerName?' · '+flag.ownerName:flag?.owner==='player'?' · Allié':flag?.owner==='rival'?' · Adverse':' · Neutre');
     }
     for(const entry of signals.children) position(entry,Number(entry.dataset.x),Number(entry.dataset.z));
     const size=overlay.width;
@@ -407,4 +408,3 @@ export function atlas(movement,prepare,actions) {
     paint();
   }};
 }
-

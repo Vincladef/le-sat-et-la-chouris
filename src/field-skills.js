@@ -13,6 +13,7 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
   const intelligence=[], doubles=[], scheduled=[];
   const target=document.querySelector('#optics-target'), veil=document.querySelector('#power-veil');
   let droneUntil=0, last=0, lastSense=-1, hint='', slowedUntil=0, rootedUntil=0;
+  let exactTarget=null;
   let focusActor=null, focusAt=0, markedUntil=0, exactUntil=0, droneThermal=false, fixedDevice=null;
   let forcedJamUntil=0, focusKey=null;
   let dazedUntil=0, opticsUntil=0, noFlightUntil=0, forcedUntil=0, dome=null, smokeUntil=0, sprintUntil=0;
@@ -100,6 +101,7 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
         return ()=>{
           if(item.id==='radar') return locate(player,item);
           exactUntil=now()+item.duration;
+          exactTarget=rival.positions().find(detectable)?.slot??null;
           world.emit(player.x,player.y,player.z,{range:item.range,kind:'radarExact',duration:8,error:76,self:true});
         };
       case 'double':
@@ -278,10 +280,11 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
       if(canvas.style.filter!==filter) canvas.style.filter=filter;
     }
     let mark=intelligence.find(entry=>entry.kind==='radar-exact');
-    if(exactUntil>time&&detectable(enemy)&&!jammed()&&!world.smokeBetween(movement.view(),enemy)){
-      if(!mark) mark=ping(enemy,'radar-exact',exactUntil-time,{label:'Radar omniscient'});
-      mark.x=enemy.x;mark.z=enemy.z;
-      mark.distance=Math.round(Math.hypot(player.x-enemy.x,player.z-enemy.z));
+    const exact=exactUntil>time&&(exactTarget===null?enemy:rival.positions().find(at=>at.slot===exactTarget));
+    if(detectable(exact)&&!jammed()&&!world.smokeBetween(movement.view(),exact)){
+      if(!mark) mark=ping(exact,'radar-exact',exactUntil-time,{label:'Radar omniscient'});
+      mark.x=exact.x;mark.z=exact.z;
+      mark.distance=Math.round(Math.hypot(player.x-exact.x,player.z-exact.z));
       mark.start=time;
     }else if(mark){
       mark.kind='last-fix';mark.radius=28;mark.end=Math.min(mark.end,time+4);mark.distance=undefined;
@@ -297,7 +300,7 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
   return {
     receiveEffect,smokeExposure:()=>smokeUntil>now()?.45:0,opticsBlocked:()=>opticsUntil>now(),sprintBlocked:()=>sprintUntil>now(),airBlocked:()=>noFlightUntil>now(),
     prepare,returnOrSwitch,stopView,step,inversion,scheduleNoise,sabotage,jammed,expansion,
-    clearRoleIntel(){intelligence.length=0;focusActor=null;target.hidden=true;},
+    clearRoleIntel(){intelligence.length=0;focusActor=null;exactTarget=null;target.hidden=true;},
     receiveIntel(kind,marks){
       for(const mark of marks) ping(mark,kind,3.8,{radius:mark.radius,distance:mark.distance,label:'Renseignement réciproque'});
     },

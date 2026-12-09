@@ -242,7 +242,7 @@ export function fieldHud(movement,getSession,actions) {
       if(!state.started) return;
       const objective=flags.strategic();
       const next=strategicFlag(state.seed,state.cycle+1), soon=state.remaining<=18;
-      const objectiveText=objective?objective.name+' · +'+strategicReward+' or'+(soon?' · Puis '+next.name:''):'';
+      const objectiveText=objective?objective.name+' · jusqu’à +'+strategicReward+' or'+(soon?' · Puis '+next.name:''):'';
       if(strategic.textContent!==objectiveText) strategic.textContent=objectiveText;
       strategic.classList.toggle('imminent',soon);
       compass(hunt.view,hunt.clues,hunt.territories,hunt.destination,state.role,state.seconds);

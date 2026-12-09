@@ -121,17 +121,17 @@ export function territoryFlags(scene,movement,onCapture,{online,cancelOnline}){
     links:()=>connectionCount(id=>flags.get(id)?.owner==='player'),
     owner:id=>flags.get(id)?.owner??'neutral',
     progress:()=>current&&{name:current.flag.name,value:current.progress,contested:current.contested},
-    sync(id,owner,time,revision){
+    sync(id,owner,time,revision,ownerName){
       const flag=flags.get(id);
       if(!flag||!Number.isSafeInteger(revision)||flag.revision>=revision) return;
+      flag.ownerName=ownerName;
       finish(flag,owner,time,revision);
     },
     receive({id,revision},time){
       const flag=flags.get(id);
       return !!flag&&Number.isSafeInteger(revision)&&finish(flag,'rival',time,revision);
     },
-    signals:()=>[...flags.values()].map(({id,x,z,name,owner,changed})=>({id,kind:'territory-flag',x,z,label:name,owner,changed,strategic:id===objective?.id,color:flagColors[owner]})),
-    reset(){current=objective=null;for(const flag of flags.values()) Object.assign(flag,{owner:'neutral',revision:0,changed:-Infinity});},
+    signals:()=>[...flags.values()].map(({id,x,z,name,owner,ownerName,changed})=>({id,kind:'territory-flag',x,z,label:name,owner,ownerName,changed,strategic:id===objective?.id,color:flagColors[owner]})),
+    reset(){current=objective=null;for(const flag of flags.values()) Object.assign(flag,{owner:'neutral',ownerName:null,revision:0,changed:-Infinity});},
   };
 }
-

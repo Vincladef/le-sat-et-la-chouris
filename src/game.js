@@ -728,7 +728,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       drain();
     },
     finishDuel(won){if(onlineRound){session.finish(won);drain();}},
-    receiveDuelFlag(id,own,revision){flags.sync(id,own?'player':'rival',session.state.seconds,revision);},
+    receiveDuelFlag(id,own,revision,ownerName){flags.sync(id,own?'player':'rival',session.state.seconds,revision,ownerName);},
     receiveTracking(contacts){search.sync(contacts,session.state.seconds);},
     receiveTrackingIntel(kind,marks){skills.receiveIntel(kind,marks);},
     receiveFlagProgress(id,value,contested){flags.onlineProgress(id,value,contested);},

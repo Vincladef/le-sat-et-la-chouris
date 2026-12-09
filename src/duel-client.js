@@ -268,7 +268,7 @@ export function onlineDuel(scene){
         game?.restoreDuelWorld(networks,(room.illusions??[]).map(deviceData),slot);
         if(!first&&message.recovered&&message.own) game?.repositionOnReconnect(message.own);
         for(const id of room.loot??[]) game?.removeDuelLoot(id);
-        for(const flag of Object.values(room.flags??{})) game?.receiveDuelFlag(flag.id,flag.owner===slot,flag.revision);
+        for(const flag of Object.values(room.flags??{})) game?.receiveDuelFlag(flag.id,flag.owner===slot,flag.revision,room.names[flag.owner]);
         game?.restoreTravels(message.travels??[],slot);
         if(room.winner!==null) game?.finishDuel(room.winner===slot);
         break;
@@ -341,7 +341,7 @@ export function onlineDuel(scene){
         break;
       }
       case 'effect':game?.receiveOpponentEffect(message.kind,message.data);break;
-      case 'flag':game?.receiveDuelFlag(message.id,message.owner===slot,message.revision);break;
+      case 'flag':game?.receiveDuelFlag(message.id,message.owner===slot,message.revision,room?.names[message.owner]);break;
       case 'economy':
         if(walletAction?.request===message.request||message.request===undefined&&message.receipt?.type==='purchase') walletAction=null;
         game?.economyDuel(message.wallet,message.receipt);
