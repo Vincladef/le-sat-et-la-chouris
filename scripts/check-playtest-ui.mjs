@@ -70,7 +70,7 @@ try{
 
 const server=spawn(process.execPath,['dev.mjs'],{env:{...process.env,PORT:'4178'},stdio:'inherit'});
 let browser;
-const peers=[];
+const peers=[], messages=[];
 try{
   const url='http://127.0.0.1:4178';
   for(let i=0;i<60;i++){
@@ -142,7 +142,13 @@ try{
     peers.push(peer);
     return new Promise((resolve,reject)=>{
       peer.on('error',reject);
-      peer.on('open',()=>peer.send(JSON.stringify({type:'hello',version:duelVersion,action:'join',code,nickname:name})));
+      peer.on('open',()=>{
+        peer.send(JSON.stringify({type:'hello',version:duelVersion,action:'join',code,nickname:name}));
+        messages.push(setInterval(()=>{
+          if(peer.readyState===WebSocket.OPEN) peer.send(JSON.stringify({type:'ping',echo:Date.now()}));
+        },1000));
+      });
+      peer.on('close',(code,reason)=>reject(Error('Invité déconnecté · '+code+' · '+reason)));
       peer.on('message',buffer=>{
         const packet=JSON.parse(buffer);
         if(packet.type==='error') reject(Error(packet.code));
@@ -158,7 +164,8 @@ try{
   await page.locator('#group-score-toggle').waitFor({state:'visible',timeout:45000});
   for(const {slot,peer} of guests){
     const at=respawnPoint(slot,0,3);
-    peer.send(JSON.stringify({type:'pose',pose:[at.x,regionalHeight(at.x,at.z),at.z,at.yaw,0,8]}));
+    const packet=JSON.stringify({type:'pose',pose:[at.x,regionalHeight(at.x,at.z),at.z,at.yaw,0,8]});
+    messages.push(setInterval(()=>{if(peer.readyState===WebSocket.OPEN) peer.send(packet);},200));
   }
   await page.waitForFunction(()=>playtest.remotePlayers().length===2);
   await page.keyboard.press('Tab');
@@ -169,6 +176,7 @@ try{
   assert.deepEqual(failures,[]);
   console.log('OK · cinq cases, numéros fixes, extrémités, ordre, visibilité et vol depuis la carte');
 }finally{
+  for(const timer of messages) clearInterval(timer);
   for(const peer of peers) peer.terminate();
   await browser?.close();
   server.kill();
