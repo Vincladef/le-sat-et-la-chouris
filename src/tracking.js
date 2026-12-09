@@ -41,8 +41,9 @@ export function radarArea(from,target){
 const precise=new Set(['opponent-reveal','radar-exact','thermal-fix']);
 const intelligence=new Set([...precise,'last-fix','radar-area','network-fix','flare-fix','inversion-fix','false-chest-fix','mimic-fix','net-trip','reciprocal-fix']);
 export const isIntel=mark=>intelligence.has(mark.kind);
-export const mapIntel=marks=>marks.filter(mark=>!mark.sound||mark.memory&&mark.precision!=='bearing'||
-  mark.source==='player'&&['jetpack','explosion','flare','chest','chest-perched','chest-sealed'].includes(mark.kind));
+export const mapIntel=(marks,nearby=false)=>marks.filter(mark=>(!nearby||mark.kind!=='inversion-fix')&&
+  (!mark.sound||mark.memory&&mark.precision!=='bearing'||
+  mark.source==='player'&&['jetpack','explosion','flare','chest','chest-perched','chest-sealed'].includes(mark.kind)));
 
 export function tracking(){
   let sectors=[];
@@ -58,7 +59,7 @@ export function tracking(){
       const current=withoutProximityBearing(sectors.filter(Boolean),time).filter(contact=>contact.until>time).map(contact=>({...contact,
         width:Math.min(Math.PI*2,contact.width+Math.max(0,time-contact.at-2.7)*.09),
         alpha:contact.kind==='near'?1:Math.min(1,(contact.until-time)/4),className:contact.kind}));
-      const estimated=marks.filter(mark=>mark.end>time&&(isIntel(mark)||mark.sound&&mark.source==='rival'&&
+      const estimated=marks.filter(mark=>mark.end>time&&(isIntel(mark)&&(!nearby||mark.kind!=='inversion-fix')||mark.sound&&mark.source==='rival'&&
         (mark.highlight||!nearby&&time-mark.start<huntTuning.ordinaryClueSeconds)))
         .sort((a,b)=>Number(precise.has(b.kind))-Number(precise.has(a.kind))||b.start-a.start).slice(0,7);
       for(const mark of estimated){

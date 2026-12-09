@@ -12,7 +12,7 @@ import { territoryFlags } from './territory-flags.js';
 import { soloRival } from './rival.js';
 import { blocksGameShortcut } from './game-input.js';
 import { captureCheck, modes, respawnPoint, respawnProtectionMs, roundMs } from './duel-rules.js';
-import { mapIntel, tracking } from './tracking.js';
+import { mapIntel, soundBearing, tracking } from './tracking.js';
 import { regionalHeight } from './regions.js';
 import { relayWorld } from './relay-world.js';
 import { clamp } from './geometry.js';
@@ -85,7 +85,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     heard(signal){
       const listener=movement.location(), {yaw}=listener;
       if(session.state.started&&!session.state.result&&movement.isActive()) soundStamps.show(signal,listener,session.state.role,performance.now(),search.nearby(session.state.seconds));
-      const pan=Math.cos(signal.bearing+yaw);
+      const pan=Math.sin(soundBearing(signal.bearing)+yaw);
       const cue=({chest:'chest',explosion:'alert',collect:'coin',radarExact:'alert',net:'take',jetpack:'jet'})[signal.family]??'step';
       audio.play(cue,signal.volume,pan,signal.clarity);
     },
@@ -794,7 +794,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       wasNear=nearby;
       const marks=skills.signals(), territories=flags.signals();
       for(const [id,mark] of disputed) if(mark.end<seconds) disputed.delete(id);
-      const mapMarks=[...mapIntel(marks),...territories,...disputed.values()];
+      const mapMarks=[...mapIntel(marks,nearby),...territories,...disputed.values()];
       hud.update(world,zoom,charge?chargePower(now):null,skills,flags,{capture:canCapture(),view,territories,destination,relay:nearRelay(),
         clues:search.clues(view,marks,seconds,skills.jammed()||skills.opticsBlocked()),mapMarks});
       if(menu.panel.open&&menu.tab()==='map'&&now-atlasTime>110){

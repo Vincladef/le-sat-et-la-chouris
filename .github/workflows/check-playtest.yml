@@ -17,3 +17,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run check:duel
+      - run: npm install --no-save playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/check-playtest-ui.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-playtest
+          path: artifacts
+          if-no-files-found: ignore

@@ -110,7 +110,8 @@ export function expeditionMenu(map,getSession,actions) {
       return '<section class="inventory-group"><h3>'+icon(branch.icon,19)+branch.name+'</h3><div class="inventory-tiles">'+entries.map(tile).join('')+'</div></section>';
     }).join(''):'<p class="empty-sac">Ton sac est vide. Ouvre un coffre ou achète un équipement.</p>';
     renderBar(slots,session,{interactive:true});
-    slots.children[session.state.slot]?.scrollIntoView({block:'nearest',inline:'nearest'});
+    const selected=slots.children[session.state.slot];
+    if(selected&&selected.offsetLeft>=slots.scrollLeft+slots.clientWidth) slots.scrollLeft=selected.offsetLeft;
     selection();
     if(inspected) inspectItem(inspected);
   }
