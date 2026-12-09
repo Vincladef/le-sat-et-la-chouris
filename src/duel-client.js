@@ -78,7 +78,7 @@ export function onlineDuel(scene){
     if(!room?.starts||serverNow()<room.starts||now-lastPose<poseIntervalMs) return false;
     const player=game?.duelPose();
     if(!player?.started||room.winner!==null) return false;
-    const bits=Number(player.crawling)+2*Number(player.hidden)+4*Number(player.disguised)+8*Number(player.grounded)+16*Number(player.flying);
+    const bits=Number(player.crawling)+2*Number(player.hidden)+4*Number(player.disguised)+8*Number(player.grounded)+16*Number(player.flying)+32*Number(player.crouching);
     const data={type:'pose',pose:[player.x,player.y,player.z,player.yaw,player.speed,bits,player.pitch]};
     if(socket?.sample&&socket.readyState===WebSocket.OPEN) socket.sample(JSON.stringify(data));
     else if(!send(data)) return false;
@@ -481,7 +481,7 @@ export function onlineDuel(scene){
     rock.visible=visible&&ghost.disguised;
     if(visible){
       appearance.root.position.set(ghost.x,ghost.y,ghost.z);
-      appearance.root.scale.set(1,ghost.crawling?.40:1,1);
+      appearance.root.scale.set(1,ghost.crawling?.40:ghost.crouching?.62:1,1);
       appearance.pose(ghost.yaw+Math.PI,ghost.grounded?Math.min(1,ghost.speed/10):.19,now/1000,false);
       rock.position.copy(appearance.root.position);
     }

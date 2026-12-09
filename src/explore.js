@@ -32,7 +32,7 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
   let active=false, started=false, drag=null, hasLock=false, lastPlace=null, wantsJump=false;
   let cameraY=player.y+1.68;
   let menuHandler=null, recoveryDelay=0, exhausted=false;
-  let stamina=100, sprintEnabled=false, running=false, crawling=false;
+  let stamina=100, sprintEnabled=false, running=false, crawling=false, crouching=false;
   let slideTime=0, slideLock=false, breath=0, landing=0, glide=0, jetpack=false, pull=null, observer=null;
   let fuel=byId.jetpack.fuel, fuelDelay=0, impulse=null, barrier=null, viewBlend=false;
   const projection=v();
@@ -92,6 +92,7 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
   function reset(){
     Object.assign(player,start,{y:height(start.x,start.z),vertical:0,vx:0,vz:0,walk:0,feet:true});
     cameraY=player.y+1.68;
+    crouching=false;
     wantsJump=false;
     slideTime=breath=landing=glide=0;jetpack=false;
     pull=observer=impulse=null;
@@ -327,7 +328,7 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
     const speed=Math.hypot(player.vx,player.vz);
     player.walk+=dt*speed*1.59;
     const bob=!reduced&&player.feet ? Math.sin(player.walk*2)*.028*Math.min(speed/3.6,1.5)*(attributes.steady&&camera.zoom>1?.13:1) : 0;
-    cameraY=mix(cameraY,player.y+(crawling?.53:1.68),dt?1-Math.exp(-dt*17):1);
+    cameraY=mix(cameraY,player.y+(crawling?.53:crouching?.99:1.68),dt?1-Math.exp(-dt*17):1);
     viewPoint.set(observer?.x??player.x,observer?.y??cameraY+bob,observer?.z??player.z);
     if(viewBlend&&!reduced){
       if(dt) camera.position.lerp(viewPoint,1-Math.exp(-dt*8));
@@ -413,6 +414,7 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
         if(stamina>=attributes.capacity*.18) exhausted=false;
       }
       running=sprint;
+      crouching=low&&player.feet&&!sprint&&!crawling&&!flying&&!wading&&!glide;
       const diveAngle=clamp(-player.pitch/.99,0,1);
       const speed=(crawling?1.7:flying?byId.jetpack.airSpeed:glide?13+diveAngle*12:wading?2.85:sprint?12.4:low?3.05:6.25)*
         (attributes.turbo&&!crawling&&!flying&&!glide?2:1)*attributes.speed/Math.max(1,Math.hypot(forward,right));
@@ -474,7 +476,7 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
     step,pause,resume,reset,
     isActive:()=>active, hasStarted:()=>started,
     location:()=>({ x:player.x, y:player.y, z:player.z, yaw:player.yaw, pitch:player.pitch, grounded:player.feet,
-      speed:Math.hypot(player.vx,player.vz),underwater:cameraY<wetAt(player.x,player.z),breath,crawling,gliding:glide>0,flying:jetpack,thrusting:jetpack,fuel,propelled:!!impulse }),
+      speed:Math.hypot(player.vx,player.vz),underwater:cameraY<wetAt(player.x,player.z),breath,crawling,crouching,gliding:glide>0,flying:jetpack,thrusting:jetpack,fuel,propelled:!!impulse }),
     view:()=>observer??{x:camera.position.x,y:camera.position.y,z:camera.position.z,yaw:player.yaw,pitch:player.pitch},
     observer:()=>observer,
     project(at){
@@ -543,6 +545,7 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
       const y=floor(x,z,Infinity);
       Object.assign(player,{x,z,y,yaw,pitch,vertical:0,vx:0,vz:0,walk:0,feet:true});
       cameraY=y+1.68;
+      crouching=false;
       aim(0);
     },
   };

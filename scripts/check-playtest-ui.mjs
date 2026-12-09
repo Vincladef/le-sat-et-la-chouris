@@ -54,13 +54,13 @@ try{
   await page.evaluate(()=>playtest.fill());
   await page.waitForFunction(()=>document.querySelectorAll('#quickbar .gear-slot').length===5);
   const selected=()=>page.locator('#quickbar .selected').getAttribute('title');
-  await page.locator('#world').dispatchEvent('wheel',{deltaY:-90,bubbles:true,cancelable:true});
+  await page.locator('#world canvas').dispatchEvent('wheel',{deltaY:-90,bubbles:true,cancelable:true});
   await page.waitForFunction(()=>document.querySelector('#quickbar .selected')?.title.includes('Réseau de surveillance'));
   assert.ok((await selected()).includes('Réseau de surveillance'));
   await page.keyboard.press('e');
   assert.equal(await page.locator('#inventory-slots .gear-slot').count(),7);
   const items=page.locator('#inventory-slots .gear-slot');
-  await items.filter({hasText:'7'}).dragTo(items.first());
+  await items.last().dragTo(items.first());
   await page.waitForFunction(()=>document.querySelector('#inventory-slots .gear-slot')?.title.includes('Réseau de surveillance'));
   await page.locator('#atlas-close').click();
   await page.evaluate(()=>playtest.nearby());

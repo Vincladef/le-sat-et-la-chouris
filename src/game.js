@@ -389,8 +389,8 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     if(!canUse()||movement.observer()||!enemy||session.state.role!=='sat'||session.state.seconds<protectionUntil||
       onlineRound&&!connectedOpponent.canCapture()) return false;
     const target={...enemy,y:enemy.y+(enemy.air??0)};
-    const chest={...target,y:target.y+(target.crawling?.43:1.13)};
-    if(!movement.project(chest)||!movement.sight(chest,false,target.crawling)) return false;
+    const chest={...target,y:target.y+(target.crawling?.43:target.crouching?.76:1.13)};
+    if(!movement.project(chest)||!movement.sight(chest,false,target.crawling||target.crouching)) return false;
     return captureCheck(movement.location(),target,regionalHeight,(from,to)=>
       movement.clearTo(to.x,to.y,to.z,from)&&!world.smokeBetween(from,to));
   }

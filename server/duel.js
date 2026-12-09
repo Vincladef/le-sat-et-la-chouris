@@ -268,7 +268,7 @@ async function enter(socket,msg){
 function validPose(socket,input,now){
   if(now-socket.lastPose<32||!Array.isArray(input)||input.length<6||input.length>7) return null;
   const [x,y,z,yaw,speed,flags,pitch=0]=input;
-  if(!input.every(Number.isFinite)||Math.max(Math.abs(x),Math.abs(z))>worldLimit+.01||y< -75||y>550||!Number.isInteger(flags)||flags<0||flags>31) return null;
+  if(!input.every(Number.isFinite)||Math.max(Math.abs(x),Math.abs(z))>worldLimit+.01||y< -75||y>550||!Number.isInteger(flags)||flags<0||flags>63) return null;
   const previous=socket.room.histories[socket.slot].at(-1);
   const total=socket.room.total, spawn=respawnPoint(socket.slot,total);
   if(!previous&&Math.hypot(x-spawn.x,z-spawn.z)>18&&(!socket.savedPose||socket.respawnTotal!==total||gap({x,z},socket.savedPose)>50)) return null;
@@ -288,7 +288,7 @@ function validPose(socket,input,now){
   }
   socket.lastPose=now;
   return {x,y,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),pitch:Math.max(-1.57,Math.min(1.57,pitch)),speed:Math.max(0,Math.min(70,speed)),at:now,warp:socket.warp,
-    crawling:!!(flags&1),hidden:!!(flags&2),disguised:!!(flags&4),grounded:!!(flags&8),flying:!!(flags&16)};
+    crawling:!!(flags&1),hidden:!!(flags&2),disguised:!!(flags&4),grounded:!!(flags&8),flying:!!(flags&16),crouching:!!(flags&32)};
 }
 
 const elapsed=(row,now)=>Math.max(0,(now-Number(row.starts))/1000);
