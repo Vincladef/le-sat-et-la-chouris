@@ -567,13 +567,14 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           audio.play(entry.won?'tag':'hunted',.65);
           if(!onlineRound){protectionUntil=session.state.seconds+respawnProtectionMs/1000;moveAfterCapture(0,session.state.score[0]+session.state.score[1],entry.won?0:1);}
           break;
-        case 'inversion':
+        case 'inversion': {
           skills.inversion();
           const group=session.state.group;
           hud.flip(group&&entry.role!=='sat'?group.names[group.hunter]+' devient le Sat':entry.role==='sat'?'Sat':'Chouris');
           audio.play(entry.role==='sat'?'hunt':'hunted');
           break;
-        case 'finish':
+        }
+        case 'finish': {
           cancelUse();skills.stopView();unzoom();movement.pause(false);
           if(menu.panel.open) menu.panel.close();
           if(context.open) context.close();
@@ -588,6 +589,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           document.querySelector('#duel-export').hidden=!onlineRound;
           if(!end.open) end.showModal();
           break;
+        }
       }
     }
     menu.refreshEconomy();
