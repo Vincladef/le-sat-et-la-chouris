@@ -92,7 +92,7 @@ export function territoryFlags(scene,movement,onCapture,{online,cancelOnline}){
       if(!flag.root.visible) continue;
       const capturing=current?.flag===flag, progress=capturing?current.progress:1;
       const lower=capturing?progress<.46?progress/.46:(1-progress)/.54:0;
-      const tint=capturing&&progress>=.46?flagColors.player:flagColors[flag.owner];
+      const tint=capturing&&progress>=.46?(playerInk??flagColors.player):(flag.ink??flagColors[flag.owner]);
       flag.cloth.position.y=3.54-lower*2.35;
       flag.cloth.material.color.set(flag.id===objective?.id&&!capturing?'#eec467':tint);
       const vertices=flag.cloth.geometry.attributes.position;
@@ -109,8 +109,10 @@ export function territoryFlags(scene,movement,onCapture,{online,cancelOnline}){
     }
   }
 
+  let playerInk;
   return {
     near,start,step,
+    setPlayerColor(color){playerInk=color;},
     strategic:()=>objective,
     updateObjective(seed,cycle){objective=strategicFlag(seed,cycle);},
     controls:id=>flags.get(id)?.owner==='player',
@@ -121,17 +123,17 @@ export function territoryFlags(scene,movement,onCapture,{online,cancelOnline}){
     links:()=>connectionCount(id=>flags.get(id)?.owner==='player'),
     owner:id=>flags.get(id)?.owner??'neutral',
     progress:()=>current&&{name:current.flag.name,value:current.progress,contested:current.contested},
-    sync(id,owner,time,revision,ownerName){
+    sync(id,owner,time,revision,ownerName,ownerSeat,ink){
       const flag=flags.get(id);
       if(!flag||!Number.isSafeInteger(revision)||flag.revision>=revision) return;
-      flag.ownerName=ownerName;
+      Object.assign(flag,{ownerName,ownerSeat,ink});
       finish(flag,owner,time,revision);
     },
     receive({id,revision},time){
       const flag=flags.get(id);
       return !!flag&&Number.isSafeInteger(revision)&&finish(flag,'rival',time,revision);
     },
-    signals:()=>[...flags.values()].map(({id,x,z,name,owner,ownerName,changed})=>({id,kind:'territory-flag',x,z,label:name,owner,ownerName,changed,strategic:id===objective?.id,color:flagColors[owner]})),
-    reset(){current=objective=null;for(const flag of flags.values()) Object.assign(flag,{owner:'neutral',ownerName:null,revision:0,changed:-Infinity});},
+    signals:()=>[...flags.values()].map(({id,x,z,name,owner,ownerName,ownerSeat,changed,ink})=>({id,kind:'territory-flag',x,z,label:name,owner,ownerName,ownerSeat,changed,strategic:id===objective?.id,color:ink??flagColors[owner]})),
+    reset(){current=objective=null;for(const flag of flags.values()) Object.assign(flag,{owner:'neutral',ownerName:null,ownerSeat:undefined,ink:null,revision:0,changed:-Infinity});},
   };
 }

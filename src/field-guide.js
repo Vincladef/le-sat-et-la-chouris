@@ -41,11 +41,11 @@ export function renderControls(host){
 
 const guidance={
   start:['radar','Ta première piste','Le Sat traque, les Chouris se cachent. H affiche les commandes.'],
-  sector:['radar','Secteur de recherche','La bande indique une direction approximative. Cherche dans la zone.'],
+  sector:['radar','Secteur de recherche','Le Sat voit un cap et une distance approximative. La mini-carte reçoit un relevé toutes les 10 s.'],
   near:['sat','Quelqu’un est tout près','Une bande pleine indique la proximité. Inspecte les cachettes autour de toi.'],
   pulse:['echo','Un bruit récent','La pulsation pointe vers un bruit passé. En forêt, les traits encrés en indiquent la provenance estimée.'],
   fix:['radarExact','Renseignement précis','Ce repère vient d’une compétence. Il s’estompe quand le renseignement vieillit.'],
-  villages:['watch','Drapeaux sur la boussole','Le bleu marque tes villages, le rouge ceux des autres. Suis un lieu depuis la carte M.'],
+  villages:['watch','Drapeaux sur la boussole','Chaque drapeau porte la couleur de son propriétaire. Suis un lieu depuis la carte M.'],
   chest:['chest','Un coffre, un choix','Clique pour ouvrir. Choisis l’or ou un bon réservé à l’équipement illustré.'],
   flag:['watch','Conquérir un territoire','Clique puis reste près du drapeau. Il rapporte de l’or tant que tu le contrôles.'],
   relay:['wing','Voyager en origami','Clique sur le relais. Tu peux voler vers n’importe quel autre village que tu contrôles.'],

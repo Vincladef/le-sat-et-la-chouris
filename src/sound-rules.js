@@ -17,12 +17,13 @@ export function soundFamily(kind){
   return kind;
 }
 
-export function soundPerception(listener,sound,hearingMultiplier=1,groundHeight){
+export function soundPerception(listener,sound,hearingMultiplier=1,groundHeight,role){
   const dx=sound.x-listener.x,dz=sound.z-listener.z;
   const d=Math.hypot(dx,dz), range=soundRange(sound.kind,sound.range);
-  if(!Number.isFinite(d+range)||range<=0||d>range*hearingMultiplier) return null;
-  const ratio=d/(range*hearingMultiplier);
   const family=soundFamily(sound.kind);
+  const reach=range*hearingMultiplier*(role==='sat'?1.45:role==='chouris'&&family==='step'?.52:1);
+  if(!Number.isFinite(d+reach)||reach<=0||d>reach) return null;
+  const ratio=d/reach;
   const steps=family==='step';
   const blocked=groundHeight&&d>8&&[.25,.5,.75].some(t=>
     groundHeight(listener.x+dx*t,listener.z+dz*t)>listener.y+(sound.y-listener.y)*t+2.6);

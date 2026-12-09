@@ -22,7 +22,7 @@
     <section id="duel-lobby" aria-labelledby="duel-title">
       <h2 id="duel-title">La chasse s’ouvre</h2>
       <p id="duel-status" role="status" hidden></p>
-      <div id="duel-profile"><label for="duel-nickname">Pseudo</label><input id="duel-nickname" type="text" maxlength="20" autocomplete="nickname" placeholder="Ton nom en duel"></div>
+      <div id="duel-profile"><label for="duel-nickname">Pseudo</label><input id="duel-nickname" type="text" maxlength="20" autocomplete="nickname" placeholder="Ton nom en duel"><label for="duel-color">Couleur</label><select id="duel-color"></select></div>
       <section id="duel-invitation" hidden aria-label="Invitation">
         <p>Invitation à <strong id="duel-invitation-name"></strong></p>
         <button id="duel-accept" type="button" class="primary-action">Rejoindre le salon</button>
@@ -58,6 +58,7 @@
         <p id="duel-rules"></p><p id="duel-room-summary"></p>
         <div class="room-presence"><strong id="duel-occupancy"></strong><span id="duel-ready-count"></span></div>
         <div id="duel-countdown" hidden><span>Départ</span><strong></strong><i></i></div>
+        <label class="seat-color" for="duel-seat-color">Ta couleur <select id="duel-seat-color"></select></label>
         <ul id="duel-seats" aria-label="Présence et préparation des joueurs"></ul>
         <button id="duel-ready" type="button" class="primary-action" aria-pressed="false">Prêt</button>
         <button id="duel-enter" type="button" class="primary-action" hidden>Reprendre le duel</button>
@@ -102,7 +103,7 @@
       <ol id="group-scores" aria-label="Classement des captures" hidden></ol>
     </div>
     <div id="mini-wrap">
-      <button id="mini-map-panel" type="button" aria-label="Ouvrir la carte"><canvas id="mini-map" width="480" height="480"></canvas><span>N</span><small>200 m</small><kbd>M</kbd></button>
+      <button id="mini-map-panel" type="button" aria-label="Ouvrir la carte"><canvas id="mini-map" width="480" height="480"></canvas><span>N</span><small>100 m</small><kbd>M</kbd></button>
       <output id="strategic-flag" aria-label="Drapeau stratégique" aria-live="polite"></output>
       <div id="menu-shortcuts">
         <button id="mini-out" type="button" aria-label="Dézoomer la mini-carte" title="Dézoomer · touche −">−</button>
@@ -170,7 +171,7 @@
         <div id="atlas-signals"></div>
         <span id="atlas-position" title="Ta position"></span>
         <span class="atlas-north" aria-label="Nord">↑ N</span>
-        <div id="atlas-scale"><span>500 m</span></div>
+        <div id="atlas-scale"><span>100 m</span></div>
       </div>
       <div class="atlas-sidebar">
         <p id="strategic-atlas"></p>
@@ -202,7 +203,7 @@
           <span><i class="legend-road"></i> Sentiers</span>
           <span><i class="legend-water"></i> Eaux</span>
           <span><i class="legend-here"></i> Ta position</span>
-          <span><i class="legend-flag neutral"></i> Drapeau neutre</span><span><i class="legend-flag player"></i> À toi</span><span><i class="legend-flag rival"></i> Autre propriétaire</span>
+          <span><i class="legend-flag neutral"></i> Drapeau neutre</span><span><i class="legend-flag player"></i> À toi</span><span><i class="legend-flag rival"></i> Couleur du propriétaire</span>
           <span><i class="legend-flag strategic"></i> Territoire stratégique</span><span><i class="legend-link"></i> Liaison active</span>
           <span><i class="legend-area"></i> Zone de renseignement</span><span><i class="legend-destination"></i> Destination</span>
           <p>Un drapeau rapporte de l’or. Deux villages voisins que tu contrôles ajoutent un bonus. Leurs relais permettent de voler gratuitement entre tous tes villages.</p>

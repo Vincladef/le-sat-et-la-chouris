@@ -566,6 +566,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           if(!onlineRound){protectionUntil=session.state.seconds+respawnProtectionMs/1000;moveAfterCapture(0,session.state.score[0]+session.state.score[1],entry.won?0:1);}
           break;
         case 'inversion': {
+          if(!onlineRound) search.reset();
           skills.inversion();
           const group=session.state.group;
           hud.flip(group&&entry.role!=='sat'?group.names[group.hunter]+' devient le Sat':entry.role==='sat'?'Tu deviens le Sat':'Tu deviens une Chouris',entry.role);
@@ -658,6 +659,9 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       if(menu.chest.open) menu.chest.close();
       session=newExpedition(room.seed,slot===(room.turn?.hunter??room.initialHunter)?'sat':'chouris',room.mode);
       session.state.cycle=room.turn?.cycle??0;
+      session.state.color=room.colors[slot];
+      flags.setPlayerColor(session.state.color);
+      document.body.style.setProperty('--player-ink',session.state.color);
       session.state.group=room.mode==='group'?{names:room.names,scores:room.scores,hunter:room.turn?.hunter??room.initialHunter,winner:room.winner,seat:slot}:null;
       session.score([room.scores[slot],...room.scores.filter((_,index)=>index!==slot)],null);
       protectionUntil=Math.max(0,connectedOpponent.secondsAt(room.turn?.protectedUntil??0));
@@ -704,7 +708,12 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       link.href=url;link.download='bilan-duel.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(url),4000);
     },
-    rosterDuel(names){if(session.state.group&&Array.isArray(names)) session.state.group.names=names;},
+    rosterDuel(names,colors){
+      if(session.state.group) session.state.group.names=names;
+      session.state.color=colors[seat];
+      flags.setPlayerColor(session.state.color);
+      document.body.style.setProperty('--player-ink',session.state.color);
+    },
     turnDuel(turn){
       if(!onlineRound) return;
       protectionUntil=Math.max(0,connectedOpponent.secondsAt(turn.protectedUntil??0));
@@ -732,8 +741,9 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       drain();
     },
     finishDuel(won){if(onlineRound){session.finish(won);drain();}},
-    receiveDuelFlag(id,own,revision,ownerName){flags.sync(id,own?'player':'rival',session.state.seconds,revision,ownerName);},
+    receiveDuelFlag(id,own,revision,ownerName,ownerSeat,ink){flags.sync(id,own?'player':'rival',session.state.seconds,revision,ownerName,ownerSeat,ink);},
     receiveTracking(contacts){search.sync(contacts,session.state.seconds);},
+    receiveHuntSweep(marks){search.sweep(marks,session.state.seconds);},
     receiveTrackingIntel(kind,marks){skills.receiveIntel(kind,marks);},
     receiveFlagProgress(id,value,contested){flags.onlineProgress(id,value,contested);},
     receiveFlagStop(id){flags.onlineStop(id);},
@@ -850,7 +860,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       }
       relays.animate(view,flights,transportTime);
       const enemy=rival.position(), candidates=[enemy,...rival.illusions()].filter(Boolean);
-      if(!onlineRound) search.sample(flying,candidates,seconds,skills.jammed());
+      if(!onlineRound) search.sample(flying,candidates,seconds,skills.jammed(),session.state.role);
       const nearby=search.nearby(seconds);
       if(nearby&&!wasNear&&session.state.started) audio.play(session.state.role==='sat'?'hunt':'hunted',.65);
       wasNear=nearby;
@@ -860,7 +870,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       hud.update(world,zoom,charge?chargePower(now):null,skills,flags,{capture:!!captureTarget(),view,territories,destination,relay:nearRelay(),
         protection:protectionUntil-seconds,
         sound:marks.some(mark=>mark.sound&&mark.source==='rival'&&mark.end>seconds),
-        clues:search.clues(view,marks,seconds,skills.jammed()||skills.opticsBlocked(),!!session.state.group),mapMarks});
+        clues:search.clues(view,marks,seconds,skills.jammed()||skills.opticsBlocked(),session.state.role),mapMarks:session.state.role==='sat'?[...mapMarks,...search.pings(seconds)]:mapMarks});
       if(menu.panel.open&&menu.tab()==='map'&&now-atlasTime>110){
         map.signals(mapMarks,seconds);
         atlasTime=now;

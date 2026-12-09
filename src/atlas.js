@@ -142,6 +142,8 @@ export function atlas(movement,prepare,actions) {
       const site=sites[i], flag=territories.get(site.id);
       position(pins[i],site.x,site.z);
       pins[i].dataset.owner=flag?.owner??'neutral';
+      if(flag&&flag.owner!=='neutral') pins[i].style.setProperty('--flag-ink',flag.color);
+      else pins[i].style.removeProperty('--flag-ink');
       pins[i].toggleAttribute('data-relay-origin',relay?.origin===site.id);
       pins[i].toggleAttribute('data-relay-locked',!!relay&&relay.origin!==site.id&&!reachable.has(site.id));
       pins[i].toggleAttribute('data-relay-open',!!relay&&relay.origin!==site.id&&reachable.has(site.id));
@@ -193,7 +195,7 @@ export function atlas(movement,prepare,actions) {
     arrow.style.setProperty('--bearing',-current.yaw+'rad');
     plus.disabled=zoom>=4;
     minus.disabled=zoom<=1;
-    scale.style.setProperty('--bar-width',zoom*500/range*100+'%');
+    scale.style.setProperty('--bar-width',zoom*100/range*100+'%');
   }
 
   function choose(site) {

@@ -132,14 +132,7 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
     world.emit(event.x,event.y,event.z,{range:event.range,kind:event.kind,role:event.role,duration:2.1,self:true,fake:true,scripted:true,continuous:['walk','sprint'].includes(event.kind)});
   }
 
-  function inversion(){
-    world.inversion();
-    const enemy=rival.position();
-    if(detectable(enemy)){
-      const radius=95;
-      ping({x:Math.round(enemy.x/radius)*radius,z:Math.round(enemy.z/radius)*radius},'inversion-fix',4,{radius,color:'#d8667c'});
-    }
-  }
+  function inversion(){world.inversion();}
 
   function receiveEffect(id,data){
     const player=movement.location(), time=now();

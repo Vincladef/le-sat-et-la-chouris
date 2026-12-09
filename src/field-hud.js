@@ -131,7 +131,7 @@ export function fieldHud(movement,getSession,actions) {
     overview=Math.max(0,Math.min(levels.length-1,index));
     miniOut.disabled=overview===0;
     miniIn.disabled=overview===levels.length-1;
-    miniScale.style.setProperty('--mini-scale',200*levels[overview]/(worldEdge*2)*100+'%');
+    miniScale.style.setProperty('--mini-scale',100*levels[overview]/(worldEdge*2)*100+'%');
     miniTime=-Infinity;
   }
 
@@ -429,7 +429,7 @@ export function fieldHud(movement,getSession,actions) {
       guide.update(now,active,now<flashEnd||now<captureEnd||!alert.hidden);
       if(now-miniTime>125){
         miniTime=now;
-        drawMap(state.role==='sat'?'#f0aa72':'#f3d9a1',hunt.mapMarks,state.seconds);
+        drawMap(state.color??(state.role==='sat'?'#f0aa72':'#f3d9a1'),hunt.mapMarks,state.seconds);
       }
     },
   };

@@ -5,8 +5,8 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { roomStore } from './rooms.js';
 import { regionalHeight, sites } from '../src/regions.js';
-import { captureCheck, captureTuning, defaultMode, duelVersion, groupProtectionMs, huntOpponents, initialHunter, lobbySize, modes, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
-import { huntContact, radarArea, withoutProximityBearing } from '../src/tracking.js';
+import { captureCheck, captureTuning, defaultMode, duelVersion, groupProtectionMs, huntOpponents, initialHunter, lobbySize, modes, playerPalette, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
+import { huntContact, huntSweep, huntTuning, radarArea } from '../src/tracking.js';
 import { acquire, chooseReward, coinTier, gather, newWallet, quote, settleHoldings, walletView } from '../src/economy.js';
 import { fixedLoot, findLoot, eligibleGround } from '../src/loot-layout.js';
 import { byId, fakeNoises } from '../src/catalog.js';
@@ -85,7 +85,7 @@ function forward(event){
       const now=Date.now();
       if(!listener||now-listener.at>700) continue;
       const boost=client.hearingUntil>now?byId.hearing.hearingMultiplier:1;
-      const heard=soundPerception(listener,body,boost,regionalHeight);
+      const heard=soundPerception(listener,body,boost,regionalHeight,turnOf(room.record).hunter===client.slot?'sat':'chouris');
       if(heard) send(client,{type:'noise',...heard});
       continue;
     }
@@ -132,7 +132,7 @@ async function newRoom(auth,msg){
   const mode=Object.hasOwn(modes,msg.mode)?msg.mode:defaultMode, size=lobbySize(mode,msg.size);
   const record={code:codeForRoom(),host:auth,guest:null,seed:randomInt(0x100000000),starts:null,winner:null,flags:{},
     mode,
-    match:{guests:Array.from({length:size-2},()=>({})),wallets:Array.from({length:size},newWallet),scores:Array(size).fill(0),
+    match:{colors:Array(size).fill(null),guests:Array.from({length:size-2},()=>({})),wallets:Array.from({length:size},newWallet),scores:Array(size).fill(0),
       claims:{},respawnAt:0,telemetry:newTelemetry(size)},
     title:roomTitle(msg.title),is_public:msg.public===true,lobby_revision:0,
     host_name:null,guest_name:null,host_link:null,guest_link:null,host_seen:0,guest_seen:0,host_ready:false,guest_ready:false};
@@ -146,6 +146,7 @@ function publicState(record){
     seed:Number(record.seed),starts:Number(record.starts)||null,joined:seats.every(Boolean),present:seats,
     mode:record.mode,size:players.length,initialHunter:record.match.initialHunter,scores:record.match.scores,
     respawnAt:record.match.respawnAt,turn:turnPacket(record),
+    colors:record.match.colors.map(index=>playerPalette[index]?.[1]??null),
     names:players.map(slot=>member(record,slot,'name')??'Joueur '+(slot+1)),
     ready:players.map(slot=>seats[slot]&&!!member(record,slot,'ready')),winner:record.winner,flags:record.flags};
 }
@@ -250,12 +251,20 @@ async function enter(socket,msg){
       const now=Date.now();
       if(slot<0&&msg.action==='join'&&row.winner===null&&!row.starts&&fresh(row,0,now)){
         slot=players.find(index=>index>0&&!fresh(row,index,now))??-1;
-        if(slot>=0) setMember(row,slot,{auth,name:null});
+        if(slot>=0){
+          setMember(row,slot,{auth,name:null});
+          row.match.colors[slot]=null;
+        }
       }
       if(slot<0) return false;
       const name=member(row,slot,'name')??nickname(msg.nickname)??'Joueur '+(slot+1);
       if(!row.starts||now<Number(row.starts)) setMember(row,slot,{ready:false});
       setMember(row,slot,{name,link,seen:now});
+      if(row.match.colors[slot]===null){
+        const used=row.match.colors.filter((_,index)=>index!==slot);
+        row.match.colors[slot]=Number.isInteger(msg.color)&&playerPalette[msg.color]&&!used.includes(msg.color)?Number(msg.color):
+          playerPalette.findIndex((_,index)=>!used.includes(index));
+      }
       resetCountdown(row,now);
       return true;
     });
@@ -414,14 +423,20 @@ function updateTracking(socket,position,now){
     candidates.push(...entries);
     if(enemy&&(peer?.transient?.reciprocal>now||socket.transient?.reciprocal>now)) reciprocal.push(...entries.map(([,at])=>at));
   }
-  const previous=socket.trackSamples??new Map();
-  const shift=Math.sin(room.record.seed+slot+Math.floor(now/1400))*.23;
-  const samples=new Map(candidates.map(([id,target])=>[id,huntContact(position,target,now/1000,previous.get(id),jammed,shift)])
-    .filter(([,contact])=>contact?.until>now/1000));
-  socket.trackSamples=samples;
-  const contacts=withoutProximityBearing([...samples.values()],now/1000,room.record.mode==='group').sort((a,b)=>(a.bearing??0)-(b.bearing??0))
-    .map(({at,until,...mark})=>({...mark,age:now/1000-at,life:until-now/1000}));
-  send(socket,{type:'tracking',contacts});
+  if(turnOf(room.record).hunter===slot){
+    const previous=socket.trackSamples??new Map();
+    const shift=Math.sin(room.record.seed+slot+Math.floor(now/1400))*.23;
+    const samples=new Map(candidates.map(([id,target])=>[id,huntContact(position,target,now/1000,previous.get(id),jammed,shift)])
+      .filter(([,contact])=>contact?.until>now/1000));
+    socket.trackSamples=samples;
+    const contacts=[...samples.values()].sort((a,b)=>a.bearing-b.bearing)
+      .map(({at,until,...mark})=>({...mark,age:now/1000-at,life:until-now/1000}));
+    send(socket,{type:'tracking',contacts});
+    if(now-(socket.lastHuntPing??-Infinity)>=huntTuning.sweepSeconds*1000){
+      const marks=huntSweep(candidates.map(([,at])=>at));
+      if(marks.length){socket.lastHuntPing=now;send(socket,{type:'hunt-sweep',marks});}
+    }
+  }
   if(reciprocal.length&&!jammed&&now-(socket.lastReciprocal??-Infinity)>=1900){
     socket.lastReciprocal=now;
     const marks=reciprocal.filter(at=>at&&!at.hidden&&!at.crawling&&gap(position,at)<=byId.reciprocal.range)
@@ -455,7 +470,7 @@ function switchTurn(row,hunter,at,protectedFor){
 }
 
 function publishTurn(room,row,change,reason){
-  for(const client of room.sockets){client.trackSamples=null;client.lastTracking=-Infinity;}
+  for(const client of room.sockets){client.trackSamples=null;client.lastTracking=client.lastHuntPing=-Infinity;}
   publish(room,'turn',{turn:turnPacket(row),reason});
   for(const id of change.armed) publish(room,'network-state',{id,mode:'activate',armedAt:turnOf(row).started,nextTurn:false});
   sendPayments(room,row,change.payments);
@@ -842,6 +857,15 @@ async function message(socket,msg){
   if(msg.type==='ping'){
     send(socket,{type:'pong',echo:msg.echo,now,checkpoint:rooms.status().available===false?rooms.status().queued:0});
     if(room&&now-socket.lastPresence>3200){socket.lastPresence=now;await lobbySignal(socket);}
+    return;
+  }
+  if(msg.type==='lobby-color'&&room&&!room.record.starts&&Number.isInteger(msg.color)&&playerPalette[msg.color]){
+    const record=updateRoom(room.record.code,row=>{
+      if(row.match.colors.some((color,index)=>color===msg.color&&index!==slot)) return false;
+      row.match.colors[slot]=msg.color;return true;
+    });
+    if(record) publish(room,'state',publicState(record));
+    else send(socket,{type:'state',...publicState(room.record)});
     return;
   }
   if(msg.type==='lobby-ready'&&room&&typeof msg.value==='boolean'&&now-socket.lastPresenceAction>300){

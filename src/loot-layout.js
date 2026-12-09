@@ -42,7 +42,7 @@ export function fixedLoot(seed){
     chest(...point(22,2.4),'ordinary',true);
   }
   const {rng:rand,coin,chest}=generator(seed,emit);
-  for(const [x,z,type] of [[305.3,-158.75,'perched'],[349.6,-153.3,'perched'],[638.8,752.7,'hidden']]){
+  for(const [x,z,type] of [[175,-115,'perched'],[213,-115,'perched'],[250,268,'hidden']]){
     chest(x,z,type,true);
   }
     for(const [index,site] of sites.entries()){
@@ -60,7 +60,7 @@ export function fixedLoot(seed){
       for(let n=1;n<route.length;n++){
         const [x,z]=route[n-1], [xx,zz]=route[n];
         const span=Math.hypot(xx-x,zz-z);
-        if(span<46 || rand()<.27) continue;
+        if(span<29 || rand()<.27) continue;
         const t=.28+rand()*.43;
         const ux=(xx-x)/span, uz=(zz-z)/span;
         const centerX=x+(xx-x)*t, centerZ=z+(zz-z)*t;
@@ -92,7 +92,7 @@ export function wildLoot(seed,gx,gz){
       coin(x+Math.cos(angle)*along,z+Math.sin(angle)*along,value);
     }
   }
-  if(rng()<.57){
+  if(rng()<.66){
     for(let attempt=0;attempt<5;attempt++){
       const [x,z]=position();
       if(roadNear(x,z).distance<11||!inside(x,z)||!eligibleGround(x,z)) continue;

@@ -159,45 +159,33 @@ export function makeLandmarks(scene,height,obstacles) {
   });
 
   create('lac',(b,x,z,h)=>{
-    const island=height(x,z);
     const routes=[
-      [ground(-420,-294),[-432,18.3,-294],[-464,17.1,-298],[-502,17.45,-304],[-536,17.6,-297],[-560,19.5,-298],ground(-569,-298)],
-      [ground(-597,-266),[-599,19.4,-254],[-605,17.4,-225],[-603,17.38,-201],ground(-602,-187)],
+      [ground(x+61,z+4),[x+53,18.3,z+2],[x+36,17.1,z-1],[x+21,17.45,z-4],ground(x+12,z-2)],
+      [ground(x-3,z+13),[x-5,19.4,z+23],[x-8,17.4,z+35],ground(x-8,z+48)],
     ];
     routes.forEach(track=>kit.crossing(b,track,2.55,{seed:410}));
-    shrine(b,kit,x,z,island,1.4);
-    kit.landscapeRocks(b,[
-      [x-22,z-13,12,8,7,'#c7c5ad',.28],[x-8,z-25,12,9,10,'#b4bda9',.64],
-      [x+17,z+6,10,7,9,granite,.4],[x+7,z+26,7,3,7,granite,1.3],
-      [-433,-316,15,12,10,granite,.5],[-434,-269,14,9,13,'#c6c6ab',1.8],
-    ]);
-    kit.giants(b,[[x-18,z-9,1.95,2,'#e5e6bf'],[x-11,z+21,1.49,1,'#eee8c1'],[x+15,z-16,2.10,3,'#d7eacb']]);
-    kit.lantern(b,-435,18.95,-292.4,18);
-    kit.lantern(b,-537,17.62,-296.6,17);
-    kit.cabin(b,-407,-303,{w:3.6,d:2.7,roof:'#8f6650',cladding:'#a18262',seed:51});
-    kit.undergrowth(b,[[-426,-274,5.1,58,3,'#ecdb9d',16],[-436,-300,4.7,38,3,'#c3d89e',16],
-      [-416,-264,4.9,36,2,'#eed491'],[x-5,z+29,5.6,36,3,'#c6dba7',16]],628);
+    shrine(b,kit,x,z,h,1.4);
+    kit.landscapeRocks(b,[[x-15,z-8,10,8,7,'#c7c5ad',.28],[x+9,z-15,9,7,9,granite,.4],[x+57,z-14,12,9,10,granite,.5]]);
+    kit.giants(b,[[x-14,z-7,1.85,2,'#e5e6bf'],[x+15,z-9,1.7,3,'#d7eacb']]);
+    kit.lantern(b,x+54,18.4,z+2,18);
+    kit.cabin(b,x+65,z-10,{w:3.6,d:2.7,roof:'#8f6650',cladding:'#a18262',seed:51});
+    kit.undergrowth(b,[[x+57,z+9,5.1,58,3,'#ecdb9d',16],[x+48,z-6,4.7,38,3,'#c3d89e',16]],628);
   });
 
   create('marais',(b,x,z)=>{
-    const track=[ground(567,669),[582,-4.75,682],[603,-5.24,698],[625,-5.36,725],[634,-5.04,756],
-      [664,-5.22,776],[690,-5.05,795],[710,-5.1,799],[736,-4.84,828],ground(752,846)];
+    const track=[ground(x-53,z-38),[x-42,-4.75,z-30],[x-28,-5.24,z-24],[x-12,-5.36,z-12],
+      [x,-5.04,z],[x+15,-5.22,z+10],[x+26,-5.05,z+22],[x+39,-5.1,z+29],ground(x+52,z+32)];
     kit.crossing(b,track,2.36,{seed:395});
-    kit.crossing(b,[[625,-5.36,725],[649,-5.18,705],[676,-5.02,695],ground(702,680)],1.89,{seed:196});
-    kit.deck(b,641,753,9,8,-4.99);
+    kit.crossing(b,[[x-12,-5.36,z-12],[x+3,-5.18,z-21],[x+18,-5.02,z-25],ground(x+33,z-28)],1.89,{seed:196});
+    kit.deck(b,x+6,z,9,8,-4.99);
     for(const [xx,yy,zz] of track.slice(1,-1)) kit.lantern(b,xx-1.23,yy,zz,xx);
-    kit.cabin(b,649,752,{y:-4.98,porch:true,w:2.98,d:2.35,cladding:'#76815c',roof:'#735a42',seed:92});
+    kit.cabin(b,x+8,z,{y:-4.98,porch:true,w:2.98,d:2.35,cladding:'#76815c',roof:'#735a42',seed:92});
     kit.giants(b,[[x-37,z+8,1.46,0,'#d1d9a5'],[x-36,z-27,1.24,1,'#c0d8ac'],[x+44,z-17,1.57,2,'#cbd9b3']]);
-    kit.undergrowth(b,[
-      [597,702,4.5,54,3,'#bace97',-6.9],[611,704,4.5,60,3,'#d5d09c',-6.9],
-      [611,722,6.8,74,3,'#c4d29a',-6.9],[619,738,7,82,3,'#bfc995',-6.9],
-      [633,724,5,50,3,'#d9d4a0',-6.9],[655,690,8,66,3,'#bdcf9a',-6.9],
-      [660,769,4,43,3,'#c0d29a',-6.9],[690,765,9.3,91,3,'#c9d4a0',-6.9],
-      [625,796,11,89,3,'#c1d097',-6.9],
-    ],321);
+    kit.undergrowth(b,[[-27,-29],[-21,-20],[-14,-8],[4,-18],[11,8],[23,11],[25,-22]]
+      .map(([dx,dz])=>[x+dx,z+dz,5.3,52,3,'#bace97',-6.9]),321);
     const rand=random(93);
     for(let i=0;i<14;i++){
-      const angle=rand()*tau,r=38+rand()*82;
+      const angle=rand()*tau,r=29+rand()*42;
       const px=x+Math.sin(angle)*r,pz=z+Math.cos(angle)*r;
       const hy=height(px,pz), water=wetAt(px,pz);
       if(hy<water-3) continue;
@@ -211,10 +199,10 @@ export function makeLandmarks(scene,height,obstacles) {
     const stones=[];
     for(let i=0;i<12;i++){
       const left=i<6, k=i%6;
-      stones.push([x+(left?-1:1)*(18+k*5),-427-k*2.7,15+k*1.25,26+(i*19%14),16+k*.92,
+      stones.push([x+(left?-1:1)*(18+k*5),z-17-k*2.7,15+k*1.25,26+(i*19%14),16+k*.92,
         i%3===0?'#c5b194':'#adada0',i*.43,56+k*2.5]);
     }
-    for(let i=0;i<5;i++) stones.push([x-11+i*5.5,-439.7,8,15+(i%3)*3,10,granite,.21*i,66,false]);
+    for(let i=0;i<5;i++) stones.push([x-11+i*5.5,z-29.7,8,15+(i%3)*3,10,granite,.21*i,66,false]);
     kit.landscapeRocks(b,stones,59);
     const falls=new Geometry(), model=waterMaterial(true);
     for(let band=0;band<22;band++){
@@ -223,7 +211,7 @@ export function makeLandmarks(scene,height,obstacles) {
         const spread=1.14-t*.25;
         return v(x+(xx-x)*spread+Math.sin(t*4+xx*.36)*.38,
           mix(47.0,83.5,t)+Math.sin(xx*1.35)*.47*t,
-          -419.5-18.7*t*t+Math.sin(xx*.31+t*8)*.72);
+          z-9.5-18.7*t*t+Math.sin(xx*.31+t*8)*.72);
       };
       for(let j=0;j<17;j++){
         const t=j/17,s=(j+1)/17;
@@ -233,15 +221,14 @@ export function makeLandmarks(scene,height,obstacles) {
     }
     addMesh(b.group,falls.make(),model);
     animations.push(time=>model.uniforms.uTime.value=time);
-    const foam=fallMist(b.group,x+1,-418,47.4);
+    const foam=fallMist(b.group,x+1,z-8,47.4);
     animations.push(foam);
-    kit.giants(b,[[x+47,z-5,1.78,1,'#e7efcf'],[x+48,z+62,2.36,2,'#e7e8ba']]);
-    const landing=Math.max(50.7,height(664,-337)+.09);
-    kit.deck(b,664,-337,8,6,landing,201);
-    kit.rails(b,[660.14,landing,-339.9],[667.85,landing,-339.9]);
-    kit.crossing(b,[ground(671,-330),[667.4,landing,-334.8]],2.04,{seed:97});
-    kit.undergrowth(b,[[644,-345,4.5,31,3,'#c4d7ae',47],[650,-333,4.9,33,1,'#d5e2ac'],
-      [675,-346,5.5,38,1,'#bad29e'],[654,-346,3.5,29,2,'#f5d89d']],86);
+    kit.giants(b,[[x+38,z-8,1.78,1,'#e7efcf'],[x+35,z+36,2.1,2,'#e7e8ba']]);
+    const east=x+37, south=z+35, landing=Math.max(50.7,height(east,south)+.09);
+    kit.deck(b,east,south,8,6,landing,201);
+    kit.rails(b,[east-3.86,landing,south-2.9],[east+3.85,landing,south-2.9]);
+    kit.crossing(b,[ground(east+7,south+7),[east+3.4,landing,south+2.2]],2.04,{seed:97});
+    kit.undergrowth(b,[[x+18,z+12,4.5,31,3,'#c4d7ae',47],[x+25,z+28,4.9,33,1,'#d5e2ac']],86);
   });
 
   create('moulin',(b,x,z,h)=>{
@@ -249,7 +236,7 @@ export function makeLandmarks(scene,height,obstacles) {
     kit.cabin(b,x+8,z,{w:5.65,d:4.63,roof:'#755a4b',cladding:'#978667',heightScale:1.04,seed:312});
     kit.cabin(b,x+30,z+13,{w:3.4,d:2.75,cladding:'#737e67',roof:'#8c684e',seed:59});
     const river=regionalRiver(z+23), center=river.x;
-    const west=center-river.width-29,east=center+river.width+24;
+    const west=center-river.width-22,east=center+river.width+24;
     kit.crossing(b,[ground(west,z+23),[center-20,river.y+3.6,z+23],[center+23,river.y+3.6,z+23],ground(east,z+23)],2.75,{seed:183});
     const wheel=millWheel(b.group,x+1.3,base+2.53,z+.57);
     animations.push(wheel);
@@ -414,11 +401,11 @@ export function makeLandmarks(scene,height,obstacles) {
   for(let i=0;i<roads.length;i++){
     const way=roads[i], middle=Math.floor(way.length*.64);
     const [a,c]=way[middle], [d,e]=way[middle-1];
-    if(Math.max(Math.abs(a),Math.abs(c))<200) continue;
+    if(Math.max(Math.abs(a),Math.abs(c))<124) continue;
     const angle=Math.atan2(c-e,a-d), x=mix(a,d,.42), z=mix(c,e,.42);
     const offset=i%2?1:-1, px=x-Math.sin(angle)*offset*13,pz=z+Math.cos(angle)*offset*13;
     if(Math.max(Math.abs(px),Math.abs(pz))>worldEdge-14||height(px,pz)<wetAt(px,pz)+1.4) continue;
-    if(sites.some(site=>Math.hypot(site.x-px,site.z-pz)<47)) continue;
+    if(sites.some(site=>Math.hypot(site.x-px,site.z-pz)<31)) continue;
     const b=kit.site();
     if(i%4===0){
       camp(b,kit,height,px,pz,631+i);
@@ -696,4 +683,3 @@ function fallMist(group,x,z,y){
   group.add(point);
   return t=>material.uniforms.time.value=t;
 }
-

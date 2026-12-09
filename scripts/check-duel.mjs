@@ -6,11 +6,12 @@ import { byId } from '../src/catalog.js';
 import { duelSpawns, duelVersion, groupProtectionMs, respawnPoint, roundMs } from '../src/duel-rules.js';
 import { allowsFlagDefense, flagAnchor, relayAnchor, sitesById, strategicBonuses, strategicFlag, connectionCount } from '../src/territory-rules.js';
 import { newExpedition } from '../src/expedition.js';
-import { huntContact, soundBearing, withoutProximityBearing } from '../src/tracking.js';
+import { huntContact, huntSweep, soundBearing } from '../src/tracking.js';
 import { acquire, chooseReward, coinValues, flagIncome, newWallet, quote } from '../src/economy.js';
 import { soundPerception } from '../src/sound-rules.js';
 import { fixedLoot } from '../src/loot-layout.js';
-import { regionalHeight } from '../src/regions.js';
+import { regionalHeight, sites, worldEdge } from '../src/regions.js';
+import { captureGeometry } from '../server/capture-world.js';
 
 if(process.env.DUEL_DATABASE_URL) throw Error('Run with the local in-memory database.');
 const realNow=Date.now;
@@ -42,15 +43,18 @@ async function open(client){
 async function room(mode){
   const first=connect(), second=connect();
   await Promise.all([open(first),open(second)]);
-  first.send('hello',{version:duelVersion,action:'create',title:'Vérification',mode});
+  first.send('hello',{version:duelVersion,action:'create',title:'Vérification',mode,color:0});
   const created=await first.wait('ready');
   assert.equal(created.starts,null);
   assert.equal(created.mode,mode);
   clock+=400;
   first.send('lobby-ready',{value:true});
   await first.wait('state',state=>state.ready[0]);
-  second.send('hello',{version:duelVersion,action:'join',code:created.code});
+  second.send('hello',{version:duelVersion,action:'join',code:created.code,color:0});
   const guest=await second.wait('ready');
+  assert.equal(new Set(guest.colors).size,2);
+  second.send('lobby-color',{color:4});
+  await first.wait('state',state=>state.colors[1]==='#ffd167');
   second.send('lobby-ready',{value:true});
   const lobby=await first.wait('state',state=>state.starts);
   clock=lobby.starts+30;
@@ -81,7 +85,7 @@ async function holdPosition(client,other,duration){
 }
 async function capture(clients,slot,expected,final=false){
   const [chaser,target]=[clients[slot],clients[1-slot]];
-  const meeting={x:149,z:254};
+  const meeting={x:110,z:200};
   await travel(target,chaser,meeting);
   await travel(chaser,target,{x:meeting.x,z:meeting.z+1.6});
   await pose(target,chaser,meeting);
@@ -104,6 +108,13 @@ async function capture(clients,slot,expected,final=false){
   return points.at;
 }
 try{
+  assert.equal(worldEdge*2,650);
+  assert.equal(sites.length,17);
+  const ground=captureGeometry();
+  for(const site of sites) for(const [kind,at] of [['drapeau',flagAnchor(site)],['relais',relayAnchor(site)]]){
+    assert.ok(Math.max(Math.abs(at.x),Math.abs(at.z))<worldEdge);
+    assert.ok(ground.footing(at),site.id+' · '+kind);
+  }
   assert.deepEqual([0,1,2,3,4,5,6,7,8,16].map(flagIncome),[0,80,140,180,200,212,220,228,232,232]);
   assert.deepEqual(Object.values(coinValues),[1,6,40]);
   const savings=newWallet();
@@ -134,17 +145,21 @@ try{
 
   let {clients:[first,second],lobby,tokens}=await room('normal');
   const listener={...first.point};
-  for(const [distance,precision] of [[151,'bearing'],[77,'area'],[12,'near']]){
+  const farSound=lobby.initialHunter===0?151:96;
+  for(const distance of [farSound,77,12]){
     const source={x:listener.x+distance,z:listener.z};
     await travel(second,first,source);
     await pose(first,second,listener);await pose(second,first,source,0,8,7);
     second.send('noise',{kind:'sprint',range:9000,at:[source.x,regionalHeight(source.x,source.z),source.z],continuous:true});
     const heard=await first.wait('noise',message=>message.kind==='sprint');
-    assert.equal(heard.precision,precision);
+    const role=lobby.initialHunter===0?'sat':'chouris';
+    const expected=soundPerception({...listener,y:regionalHeight(listener.x,listener.z)},
+      {...source,y:regionalHeight(source.x,source.z),kind:'sprint'},1,regionalHeight,role);
+    assert.equal(heard.precision,expected.precision);
     assert.equal(heard.y,undefined);
     assert.equal(heard.range,undefined);
     assert.notEqual(heard.x,source.x);
-    if(precision==='bearing') assert.equal(heard.x,listener.x);
+    if(heard.precision==='bearing') assert.equal(heard.x,listener.x);
   }
   await pose(first,second,listener);await pose(second,first,second.point,0,9);
   second.send('noise',{kind:'sprint',at:[second.point.x,regionalHeight(second.point.x,second.point.z),second.point.z]});
@@ -202,7 +217,7 @@ try{
   assert.equal(bought.wallet.coupons.sound,undefined);
 
 
-  const bait={x:first.point.x,z:first.point.z+130};
+  const bait={x:first.point.x-89,z:first.point.z+25};
   await travel(second,first,bait);
   await pose(first,second,first.point,0,8,6);
   await pose(second,first,bait);
@@ -214,7 +229,6 @@ try{
   first.send('noise',{...sprint,fake:true,scripted:true});
   const falseSprint=await second.wait('noise',message=>message.kind==='sprint');
   assert.deepEqual(falseSprint,trueSprint);
-  assert.equal(falseSprint.precision,'bearing');
   assert.equal(falseSprint.fake,undefined);
 
   second.send('ping',{echo:clock});
@@ -316,7 +330,7 @@ try{
     await pose(client,players[(index+1)%groupSize],respawnPoint(index,0,groupSize));
   }
   const hunterClient=players[cat], mouseClient=players[mouse], observer=players[witness];
-  const meeting={x:149,z:254}, hunterAt={x:149,z:255.6};
+  const meeting={x:110,z:200}, hunterAt={...meeting,z:meeting.z+1.6};
   await travel(mouseClient,hunterClient,meeting);
   await travel(hunterClient,mouseClient,hunterAt);
   await pose(mouseClient,hunterClient,meeting,Math.PI);
@@ -332,8 +346,12 @@ try{
     assert.equal(score.target,mouse);
     assert.deepEqual(score.scores,players.map((_,slot)=>Number(slot===cat)));
   }
+  hunterClient.received.length=mouseClient.received.length=0;
   await pose(hunterClient,mouseClient,hunterAt);
   await pose(mouseClient,hunterClient,meeting,Math.PI);
+  await mouseClient.wait('tracking',packet=>packet.contacts.some(contact=>contact.distance>0));
+  await mouseClient.wait('hunt-sweep');
+  assert.equal(hunterClient.received.some(packet=>packet.type==='tracking'||packet.type==='hunt-sweep'),false);
   mouseClient.send('capture',{target:cat,seen:clock-75});
   await mouseClient.wait('error',error=>error.code==='capture');
   assert.ok(observer.received.some(message=>message.type==='pose'&&message.slot===cat&&message.at>captureAt));
@@ -355,19 +373,18 @@ try{
   assert.equal(timed.turn.deadline,captureAt+roundMs*2);
 
   const listenerAt={x:0,z:0};
-  const near=huntContact(listenerAt,{x:0,z:51,crawling:true},0);
-  assert.equal(near.kind,'near');
-  assert.equal(near.bearing,undefined);
-  assert.equal(huntContact(listenerAt,{x:0,z:69},0).kind,'sector');
-  assert.equal(huntContact(listenerAt,{x:0,z:71},1,near).kind,'near');
-  assert.equal(huntContact(listenerAt,{x:0,z:74},2,near).kind,'sector');
-  const far=huntContact(listenerAt,{x:400,z:0},0);
+  const near=huntContact(listenerAt,{x:0,z:30},0);
   const mid=huntContact(listenerAt,{x:140,z:0},0);
-  const crawl=huntContact(listenerAt,{x:280,z:0,crawling:true},0);
-  assert.ok(far.width<mid.width&&crawl.width>far.width);
-  assert.equal(huntContact(listenerAt,{x:280,z:20,crawling:true},5,crawl),crawl);
-  assert.equal(huntContact(listenerAt,{x:0,z:20,hidden:true},12,crawl),crawl);
-  assert.deepEqual(withoutProximityBearing([far,near,mid],1),[near]);
+  const far=huntContact(listenerAt,{x:400,z:0},0);
+  const crawl=huntContact(listenerAt,{x:0,z:30,crawling:true},0);
+  assert.equal(near.kind,'sector');
+  assert.equal(near.distance,30);
+  assert.ok(near.width<mid.width&&mid.width<far.width&&crawl.width>near.width);
+  assert.equal(huntContact(listenerAt,{x:0,z:33,crawling:true},1,crawl),crawl);
+  assert.equal(huntContact(listenerAt,{x:0,z:20,hidden:true},2,crawl),crawl);
+  assert.deepEqual(huntSweep([{x:21,z:42},{x:22,z:41},{x:90,z:90,hidden:true}]),[{x:35,z:35,radius:35}]);
+  assert.ok(soundPerception(listenerAt,{x:78,z:0,kind:'walk'},1,undefined,'sat'));
+  assert.equal(soundPerception(listenerAt,{x:78,z:0,kind:'walk'},1,undefined,'chouris'),null);
   assert.equal(soundBearing(-Math.PI/2),0);
   assert.equal(soundBearing(0),Math.PI/2);
   const kit=newExpedition(42);
@@ -382,11 +399,16 @@ try{
   assert.equal(kit.state.bar[kit.state.slot],'watch');
   assert.equal(kit.state.slot,1);
 
-  const {clients:[holder,raider]}=await room('normal');
+  const {clients:[holder,raider],lobby:territoryRoom}=await room('normal');
   clock+=450;
   await pose(holder,raider,holder.point);
-  const clue=await holder.wait('tracking',packet=>packet.contacts.length>0);
-  assert.ok(clue.contacts.every(contact=>contact.x===undefined&&contact.z===undefined&&contact.owner===undefined));
+  const [tracker,untracked]=territoryRoom.initialHunter===0?[holder,raider]:[raider,holder];
+  await pose(tracker,untracked,tracker.point);
+  const clue=await tracker.wait('tracking',packet=>packet.contacts.length>0);
+  assert.ok(clue.contacts.every(contact=>contact.x===undefined&&contact.z===undefined&&contact.owner===undefined&&contact.distance>0));
+  const sweep=await tracker.wait('hunt-sweep');
+  assert.ok(sweep.marks.every(mark=>mark.radius===35));
+  assert.equal(untracked.received.some(packet=>packet.type==='tracking'||packet.type==='hunt-sweep'),false);
   const valley=sitesById.vallon, shelter=sitesById.tunnel;
   assert.equal(connectionCount(id=>id===valley.id||id===shelter.id),0);
   async function standAt(actor,other,site){

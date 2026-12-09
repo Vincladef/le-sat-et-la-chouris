@@ -25,25 +25,27 @@ export function relayDestinations(from,owns){
 
 // Footings are shared by the rendered flag and the authoritative reach check.
 const footings={
-  vallon:[18.678,5.651,39.415],tunnel:[-241.03,29.251,154.755],cimes:[276.032,31.65,-109.044],
-  lisiere:[105.336,23.177,269.185],moulin:[425.928,10.422,457.237],lac:[-413.518,22.302,-273.054],
-  hameau:[-547.353,35.997,589.353],chutes:[664.635,47.932,-343.818],marais:[607.162,-5.261,702.513],
-  veilleurs:[137.968,160.814,-767.231],charbonniers:[-120.288,32.652,113.246],fougeres:[163.838,24.819,121.356],
-  bergerie:[258.996,70.641,-316.157],carrieres:[-363.391,59.984,339.164],saules:[273.566,27.139,594.055],
-  combe:[-468.475,53.162,-546.687],hautesHerbes:[638.207,36.744,106.26],
+  vallon:[18.678,39.415],tunnel:[29,8],cimes:[-17,47],lisiere:[15,7],moulin:[12,10],
+  lac:[61,8],hameau:[15,34],chutes:[32,37],marais:[56,-28],veilleurs:[17,17],
+  charbonniers:[9,9],fougeres:[-12,6],bergerie:[4,9],carrieres:[11,10],
+  saules:[-7,12],combe:[9,9],hautesHerbes:[-13,6],
 };
 export function flagAnchor(site){
-  const [x,y,z]=footings[site.id];
-  return {x,y,z,yaw:site.view[2]+.28};
+  const [dx,dz]=footings[site.id];
+  const x=site.id==='vallon'?dx:site.x+dx,z=site.id==='vallon'?dz:site.z+dz;
+  return {x,y:regionalHeight(x,z),z,yaw:site.view[2]+.28};
 }
 
 export function relayAnchor(site){
   const [x,z,yaw]=site.view;
   const [offset,side]=relayOffsets[site.id]??[8,4];
-  const point={x:x+Math.sin(yaw)*offset+Math.cos(yaw)*side,z:z+Math.cos(yaw)*offset-Math.sin(yaw)*side,yaw};
+  const local=relayPads[site.id];
+  const point=local?{x:site.x+local[0],z:site.z+local[1],yaw}:
+    {x:x+Math.sin(yaw)*offset+Math.cos(yaw)*side,z:z+Math.cos(yaw)*offset-Math.sin(yaw)*side,yaw};
   return {...point,y:regionalHeight(point.x,point.z)};
 }
-const relayOffsets={vallon:[8,8],moulin:[11,20],lac:[8,-16],chutes:[23,-4],marais:[-7,-43],fougeres:[8,-4]};
+const relayPads={lac:[63,-1],marais:[-23,-31],cimes:[-14,55],chutes:[44,39],bergerie:[4,23],saules:[-16,21],hautesHerbes:[-17,22],combe:[22,19]};
+const relayOffsets={vallon:[8,8],moulin:[7,8],lac:[4,5],chutes:[7,5],marais:[4,9],fougeres:[8,-4]};
 
 export function relayFlight(from,to,now){
   const duration=Math.min(territoryTuning.travelMaxMs,Math.max(territoryTuning.travelMinMs,Math.hypot(to.x-from.x,to.z-from.z)*12));

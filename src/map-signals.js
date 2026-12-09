@@ -22,7 +22,7 @@ function drawTerritory(ctx,signals,project,time,labels){
   for(const [a,b] of connections){
     const left=flags.get(a),right=flags.get(b);
     if(!left||!right) continue;
-    const same=left.owner===right.owner&&left.owner!=='neutral';
+    const same=left.owner!=='neutral'&&right.owner!=='neutral'&&(left.ownerSeat??left.owner)===(right.ownerSeat??right.owner);
     if(!same&&!labels) continue;
     const [x,y]=project(sitesById[a].x,sitesById[a].z),[xx,yy]=project(sitesById[b].x,sitesById[b].z);
     ctx.save();ctx.globalAlpha=same?.87:.24;ctx.strokeStyle=same?left.color:'#ded4b6';ctx.lineWidth=same?2.8:1.6;
@@ -58,6 +58,14 @@ export function drawSignals(ctx,signals,project,step,time,size,{labels=false}={}
         }
         ctx.beginPath();ctx.moveTo(-4,7);ctx.lineTo(-4,-7);ctx.lineTo(7,-7);ctx.lineTo(5,-3);ctx.lineTo(7,1);ctx.lineTo(-4,1);ctx.fill();ctx.stroke();
       }
+    }else if(mark.kind==='hunt-sweep'){
+      const radius=Math.max(9,mark.radius*step)*(1+.12*phase);
+      ctx.globalAlpha=Math.sqrt(1-phase);
+      ctx.fillStyle='#e49d63';
+      ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);
+      ctx.save();ctx.globalAlpha*=.23;ctx.fill();ctx.restore();
+      ctx.strokeStyle='#2e2925';ctx.lineWidth=4*unit;ctx.stroke();
+      ctx.strokeStyle='#ffd38d';ctx.lineWidth=2*unit;ctx.setLineDash([4*unit,4*unit]);ctx.stroke();
     }else if(mark.sound&&mark.precision){
       const faded=Math.sqrt(1-phase);
       ctx.globalAlpha=(mark.memory?.46:.92)*faded;

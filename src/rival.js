@@ -7,6 +7,7 @@ import { placeNear, wetAt, worldEdge } from './regions.js';
 export const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const ink=new T.MeshBasicMaterial({color:'#222720',side:T.BackSide});
 const coat=new T.MeshBasicMaterial({color:'#a47d55',vertexColors:true});
+const coats=new Map();
 const wool=new T.MeshBasicMaterial({color:'#626344',vertexColors:true});
 const face=new T.MeshBasicMaterial({color:'#dbad79',vertexColors:true});
 const amber=new T.MeshBasicMaterial({color:'#ed9255',vertexColors:true});
@@ -38,14 +39,18 @@ function part(geometry,material,x,y,z,sx,sy,sz){
   return mesh;
 }
 
-export function scoutFigure(){
+export function scoutFigure(tint){
+  if(tint&&!coats.has(tint)){
+    const material=coat.clone();material.color.set(tint);coats.set(tint,material);
+  }
+  const jacketInk=coats.get(tint)??coat;
   const root=new T.Group();
-  const jacket=part(coatGeo,coat,0,1.08,0,1,1,.69);
+  const jacket=part(coatGeo,jacketInk,0,1.08,0,1,1,.69);
   const hood=part(pebble,wool,0,1.61,.01,.255,.28,.24);
   const muzzle=part(pebble,face,0,1.53,.20,.14,.12,.10);
   const pack=part(pebble,wool,0,1.13,-.19,.25,.31,.16);
   const boots=[-.14,.14].map(x=>part(pebble,wool,x,.35,.01,.114,.34,.14));
-  const arms=[-.28,.28].map(x=>part(pebble,coat,x,.98,.01,.10,.29,.12));
+  const arms=[-.28,.28].map(x=>part(pebble,jacketInk,x,.98,.01,.10,.29,.12));
   const parts=[jacket,hood,muzzle,pack,...boots,...arms];
   root.add(...parts);
   let contours, inkLevel=0, friendlyInk=false;
@@ -74,7 +79,7 @@ export function scoutFigure(){
       boots[i].rotation.x=swing;
       arms[i].rotation.x=-swing*.72;
     }
-    for(const [mesh,material] of [[jacket,coat],[hood,wool],[muzzle,face],[pack,wool]]) mesh.material=thermal?amber:material;
+    for(const [mesh,material] of [[jacket,jacketInk],[hood,wool],[muzzle,face],[pack,wool]]) mesh.material=thermal?amber:material;
   }};
 }
 

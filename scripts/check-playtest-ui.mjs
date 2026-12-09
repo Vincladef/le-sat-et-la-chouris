@@ -64,9 +64,11 @@ const fixture=`
           behind:spotlight(figure,{...point,x:2*eye.x-point.x,z:2*eye.z-point.z},200),
         };
       },
-      nearby(){
+      bearing(){
+        session.state.role='sat';
         search.sample=()=>{};
-        search.sync([{kind:'near',width:Math.PI*2,age:0,life:5}],session.state.seconds);
+        search.sync([{kind:'sector',bearing:0,width:.62,distance:80,age:0,life:8}],session.state.seconds);
+        search.sweep([{x:70,z:105,radius:35}],session.state.seconds);
       },
     };
 `;
@@ -161,9 +163,9 @@ try{
   assert.equal(visibility.still,0);
   assert.equal(visibility.hiding,0);
   assert.equal(visibility.behind,0);
-  await page.evaluate(()=>playtest.nearby());
-  await page.locator('#field-compass[data-near]').waitFor({state:'visible'});
-  await page.screenshot({path:'artifacts/proximite.png'});
+  await page.evaluate(()=>playtest.bearing());
+  await page.locator('#field-compass[data-hunt]').waitFor({state:'visible'});
+  await page.screenshot({path:'artifacts/traque-compacte.png'});
   await page.evaluate(()=>playtest.relay());
   const release=page.locator('#map-relay-confirm');
   assert.equal(await release.isDisabled(),true);
@@ -178,8 +180,10 @@ try{
   await page.locator('[data-mode=group]').click();
   await page.locator('#duel-size').selectOption('3');
   await page.locator('#duel-nickname').fill('Hôte');
+  await page.locator('#duel-color').selectOption('3');
   await page.locator('#duel-create-form button[type=submit]').click();
   await page.locator('#duel-seats li').first().waitFor({state:'visible'});
+  assert.equal(await page.locator('#duel-seat-color').inputValue(),'3');
   const code=new URL(page.url()).searchParams.get('room');
   async function guest(name){
     const peer=new WebSocket('ws://127.0.0.1:4178/api/duel',{origin:url});

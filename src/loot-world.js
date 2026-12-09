@@ -129,7 +129,7 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
       role:role??session.state.role,continuous,sound:true};
     if(source==='rival'){
       const multiplier=session.activeEffect('hearing')?byId.hearing.hearingMultiplier:1;
-      heard(soundPerception(movement.location(),signal,multiplier,regionalHeight));
+      heard(soundPerception(movement.location(),signal,multiplier,regionalHeight,session.state.role));
       return;
     }
     if(error){

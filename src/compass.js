@@ -19,11 +19,12 @@ export function fieldCompass(){
     const tint=role==='sat'?'#f6bf7d':'#ffa09b';
     const near=clues.some(clue=>clue.kind==='near');
     host.toggleAttribute('data-near',near);
+    host.toggleAttribute('data-hunt',clues.some(clue=>clue.className==='sector'&&clue.distance!==undefined));
     const location=places.find(place=>place.id===selected);
     const nearest=places.map(place=>({...place,distance:Math.hypot(place.x-observer.x,place.z-observer.z)}))
       .sort((a,b)=>a.distance-b.distance);
     const tracked=nearest.filter((place,index)=>index<4||place.strategic||place.id===selected);
-    const caption=location?location.label+' · '+Math.round(Math.hypot(location.x-observer.x,location.z-observer.z))+' m · '+ownerLabel[location.owner]:'';
+    const caption=location?location.label+' · '+Math.round(Math.hypot(location.x-observer.x,location.z-observer.z))+' m · '+(location.ownerName??ownerLabel[location.owner]):'';
     if(target.textContent!==caption) target.textContent=caption;
     target.hidden=!caption;
     ctx.clearRect(0,0,w,h);
@@ -65,7 +66,10 @@ export function fieldCompass(){
       ctx.fillStyle=glow;ctx.fillRect(x-half,y-3,half*2,fixed?8:6);
       if(fixed||clue.className==='pulse'){ctx.fillStyle=ink;ctx.fillRect(x-1,y-6,2,12);}
       if(clue.distance!==undefined){
-        ctx.fillStyle='#f5dfb9';ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.fillText((clue.exact?'':'≈ ')+clue.distance+' m',x,45);
+        ctx.font='700 14px system-ui';ctx.textAlign='center';
+        const label=(clue.exact?'':'≈ ')+clue.distance+' m', dx=Math.max(36,Math.min(w-36,x)), line=clue.className==='sector'?55:45;
+        ctx.strokeStyle='#22211b';ctx.lineWidth=2.8;ctx.strokeText(label,dx,line);
+        ctx.fillStyle='#fff0ce';ctx.fillText(label,dx,line);
       }
     }
     ctx.globalAlpha=1;
@@ -73,7 +77,7 @@ export function fieldCompass(){
       const d=angle(bearing(observer,place)-heading), selectedPlace=place.id===selected;
       const x=Math.max(10,Math.min(w-10,project(d)));
       if((x===10||x===w-10)&&!selectedPlace&&!place.strategic) continue;
-      ctx.fillStyle=place.strategic?'#efc465':color[place.owner];ctx.strokeStyle='#161e19';ctx.lineWidth=2;
+      ctx.fillStyle=place.strategic?'#efc465':(place.color??color[place.owner]);ctx.strokeStyle='#161e19';ctx.lineWidth=2;
       ctx.beginPath();ctx.moveTo(x,61);ctx.lineTo(x+6,67);ctx.lineTo(x,73);ctx.lineTo(x-6,67);ctx.closePath();
       ctx.fill();ctx.stroke();
       if(selectedPlace){ctx.strokeStyle='#fff0c1';ctx.strokeRect(x-8,59,16,16);}

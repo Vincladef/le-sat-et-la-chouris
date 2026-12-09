@@ -218,7 +218,7 @@ try{
       resumed.send('loot',{id:target.id});
       const next=await resumed.wait('economy',event=>event.receipt?.type==='coin');
       assert.equal(next.wallet.gold,bought.wallet.gold+target.value);
-      const meeting={x:149,z:254};
+      const meeting={x:110,z:200};
       const players=[resumed,b], hunter=clock.initialHunter, targetSeat=1-hunter;
       const positions=[target,duelSpawns[1]];
       const hunterAt={...meeting,z:meeting.z+1.6};
@@ -258,7 +258,7 @@ try{
       await Promise.all(members.flatMap((_,other)=>other===slot?[]:[member.wait('pose',message=>message.slot===other)]));
     }
     const cat=group.turn.hunter, mouse=(cat+2)%members.length;
-    const meeting={x:149,z:254}, hunterAt={...meeting,z:meeting.z+1.6};
+    const meeting={x:110,z:200}, hunterAt={...meeting,z:meeting.z+1.6};
     for(const [slot,destination] of [[mouse,meeting],[cat,hunterAt]]){
       const from=positions[slot], steps=Math.max(1,Math.ceil(distance(from,destination)/15));
       for(let step=1;step<=steps;step++){

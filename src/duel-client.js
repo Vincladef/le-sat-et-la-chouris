@@ -1,5 +1,5 @@
 import { openDuelSocket } from './duel-transport.js';
-import { interpolatePose, poseIntervalMs, huntOpponents, huntRole, duelVersion, modes } from './duel-rules.js';
+import { interpolatePose, poseIntervalMs, huntOpponents, huntRole, duelVersion, modes, playerPalette } from './duel-rules.js';
 import { icon } from './game-art.js';
 import { scoutFigure } from './rival.js';
 import { camouflage } from './power-effects.js';
@@ -21,6 +21,16 @@ export function onlineDuel(scene){
   const practice=document.querySelector('#practice-link'), create=document.querySelector('#duel-create');
   const title=document.querySelector('#duel-title'), publicList=document.querySelector('#duel-public-list');
   const profile=document.querySelector('#duel-profile'), nickname=document.querySelector('#duel-nickname');
+  const preferred=document.querySelector('#duel-color'), seatColor=document.querySelector('#duel-seat-color');
+  for(const select of [preferred,seatColor]){
+    playerPalette.forEach(([name,color],index)=>{
+      const option=new Option(name,index);option.style.color='#273933';option.style.background=color;select.add(option);
+    });
+  }
+  preferred.value=localStorage.getItem('duel-color')??'0';
+  if(!preferred.value) preferred.value='0';
+  preferred.addEventListener('change',()=>localStorage.setItem('duel-color',preferred.value));
+  seatColor.addEventListener('change',()=>{if(online) send({type:'lobby-color',color:Number(seatColor.value)});});
   const invitation=document.querySelector('#duel-invitation'), accept=document.querySelector('#duel-accept');
   const readyButton=document.querySelector('#duel-ready'), seats=document.querySelector('#duel-seats');
   const invite=document.querySelector('#duel-invite'), roomInfo=document.querySelector('#duel-room');
@@ -117,7 +127,7 @@ export function onlineDuel(scene){
     pending=value;
     for(const node of document.querySelectorAll('#duel-create-form button,#duel-create-form input,#duel-create-form select,#duel-accept')) node.disabled=value;
     practice.querySelector('button').disabled=value;
-    nickname.disabled=value;
+    nickname.disabled=preferred.disabled=value;
   }
 
   function updateLobby(){
@@ -131,6 +141,11 @@ export function onlineDuel(scene){
     document.querySelector('#duel-occupancy').textContent=present+' / '+room.size+' joueurs';
     document.querySelector('#duel-ready-count').textContent=ready+' prêt'+(ready===1?'':'s');
     document.querySelector('#duel-rules').textContent=modes[room.mode].label+' · '+modes[room.mode].captures+(room.mode==='sudden'?' capture':' captures')+(room.mode==='group'?' · '+room.size+' joueurs':'');
+    seatColor.disabled=!online||!!room.starts;
+    seatColor.value=String(playerPalette.findIndex(([,color])=>color===room.colors[slot]));
+    for(const option of seatColor.options){
+      option.disabled=room.colors.some((color,id)=>id!==slot&&color===playerPalette[Number(option.value)][1]);
+    }
     const running=!!room.starts&&serverNow()>=room.starts;
     readyButton.hidden=running||room.winner!==null;
     readyButton.disabled=!online;
@@ -146,6 +161,7 @@ export function onlineDuel(scene){
       const text=label+' · '+state;
       if(seats.children[i].textContent!==text) seats.children[i].textContent=text;
       seats.children[i].dataset.state=state;
+      seats.children[i].style.setProperty('--seat-ink',name?room.colors[i]:'#a9956d');
     }
     const remaining=room.starts?room.starts-serverNow():0;
     const countdown=Math.ceil(remaining/1000), launch=document.querySelector('#duel-countdown');
@@ -251,7 +267,7 @@ export function onlineDuel(scene){
       const id=owner+'-'+localId;
       let entry=remoteDoubles.get(id);
       if(!entry){
-        const figure=scoutFigure();
+        const figure=scoutFigure(room.colors[owner]);
         scene.add(figure.root);
         entry={id,owner,figure,x,y,z,angle,markX:x,markZ:z};
         remoteDoubles.set(id,entry);
@@ -289,7 +305,7 @@ export function onlineDuel(scene){
         game?.restoreDuelWorld(networks,(room.illusions??[]).map(deviceData),slot);
         if(!first&&message.recovered&&message.own) game?.repositionOnReconnect(message.own);
         for(const id of room.loot??[]) game?.removeDuelLoot(id);
-        for(const flag of Object.values(room.flags??{})) game?.receiveDuelFlag(flag.id,flag.owner===slot,flag.revision,room.names[flag.owner]);
+        for(const flag of Object.values(room.flags??{})) game?.receiveDuelFlag(flag.id,flag.owner===slot,flag.revision,room.names[flag.owner],flag.owner,room.colors[flag.owner]);
         game?.restoreTravels(message.travels??[],slot);
         if(room.winner!==null) game?.finishDuel(room.winner===slot);
         break;
@@ -298,7 +314,7 @@ export function onlineDuel(scene){
         if(!room||message.revision<room.revision) return;
         const {turn,...info}=message;
         Object.assign(room,info);
-        rosterTurn(turn,'clock');game?.rosterDuel(room.names);updateLobby();
+        rosterTurn(turn,'clock');game?.rosterDuel(room.names,room.colors);updateLobby();
         break;
       }
       case 'turn':
@@ -307,7 +323,7 @@ export function onlineDuel(scene){
       case 'pose': {
         let peer=peers.get(message.slot);
         if(!peer){
-          const figure=scoutFigure(), rock=camouflage('stone');
+          const figure=scoutFigure(room.colors[message.slot]), rock=camouflage('stone');
           figure.root.visible=rock.visible=false;
           scene.add(figure.root,rock);
           peer={figure,rock,lastArrival:0,lastSampleTime:0,renderAt:null,snapshots:[]};
@@ -327,6 +343,7 @@ export function onlineDuel(scene){
       }
       case 'noise':game?.receiveOpponentNoise(message);break;
       case 'tracking':game?.receiveTracking(message.contacts);break;
+      case 'hunt-sweep':game?.receiveHuntSweep(message.marks);break;
       case 'tracking-intel':game?.receiveTrackingIntel(message.kind,message.marks);break;
       case 'flag-progress':game?.receiveFlagProgress(message.id,message.progress,message.contested);break;
       case 'flag-stop':game?.receiveFlagStop(message.id);break;
@@ -362,7 +379,7 @@ export function onlineDuel(scene){
         break;
       }
       case 'effect':game?.receiveOpponentEffect(message.kind,message.data);break;
-      case 'flag':game?.receiveDuelFlag(message.id,message.owner===slot,message.revision,room?.names[message.owner]);break;
+      case 'flag':game?.receiveDuelFlag(message.id,message.owner===slot,message.revision,room.names[message.owner],message.owner,room.colors[message.owner]);break;
       case 'economy':
         if(walletAction?.request===message.request||message.request===undefined&&message.receipt?.type==='purchase') walletAction=null;
         game?.economyDuel(message.wallet,message.receipt);
@@ -439,7 +456,7 @@ export function onlineDuel(scene){
     },17_000);
     current.addEventListener('open',()=>{
       if(socket!==current) return;
-      send({type:'hello',version:duelVersion,nickname:nickname.value,...intent});
+      send({type:'hello',version:duelVersion,nickname:nickname.value,color:Number(preferred.value),...intent});
     });
     current.addEventListener('message',event=>{
       if(socket!==current) return;
