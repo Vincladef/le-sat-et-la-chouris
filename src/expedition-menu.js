@@ -177,6 +177,7 @@ export function expeditionMenu(map,getSession,actions) {
     const offers=Object.entries(coupons);
     couponLedger.hidden=!offers.length;
     couponLedger.querySelector('strong').textContent=offers.length;
+    couponLedger.querySelector('small').textContent=offers.length===1?' bon':' bons';
     couponStock.hidden=!offers.length;
     couponStock.replaceChildren(...offers.map(([id,value])=>{
       const row=document.createElement('span');

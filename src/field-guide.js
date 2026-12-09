@@ -28,7 +28,7 @@ export function renderControls(host){
   for(const [title,art,rows] of commands){
     const column=document.createElement('section');
     column.innerHTML='<h3>'+icon(art,40)+title+'</h3><dl>'+rows.map(row=>{
-      const text=row.at(-1), keys=row.slice(0,-1).map(group=>'<span class="key-group">'+group.map(key=>'<kbd>'+key+'</kbd>').join('')+'</span>').join('<span class="key-or">/</span>');
+      const text=row.at(-1), keys=row.slice(0,-1).map(group=>'<span class="key-group'+(group.length===4?' directional-keys':'')+'">'+group.map(key=>'<kbd>'+key+'</kbd>').join('')+'</span>').join('<span class="key-or">/</span>');
       return '<div><dt>'+keys+'</dt><dd>'+text+'</dd></div>';
     }).join('')+'</dl>';
     host.append(column);

@@ -264,7 +264,7 @@ export function fieldHud(movement,getSession,actions) {
       const passive=territorialIncome(count,links)/36;
       write(income,'≈ '+passive.toLocaleString('fr-FR',{maximumFractionDigits:1})+' or');
       write(dividendNode,'jusqu’à +'+formatGold(dividend)+' or');
-      const group=state.group, scoreText=group?'Toi · '+group.scores[group.seat]+' / 3':state.score.join(' — ');
+      const group=state.group, scoreText='Capt. '+(group?group.scores[group.seat]+' / 3':state.score.join(' — '));
       if(score.textContent!==scoreText) score.textContent=scoreText;
       groupToggle.hidden=!group;
       if(group&&!groupList.hidden){
