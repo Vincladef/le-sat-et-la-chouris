@@ -776,7 +776,10 @@ body.lobby-open #duel-lobby {max-width:none;padding:clamp(16px,2.4vw,27px);borde
 #capture-event strong,#inversion-flash strong {font:700 clamp(19px,4vw,39px)/1 Georgia,serif;letter-spacing:-.03em}
 #capture-event:not([hidden]),#inversion-flash:not([hidden]),#flag-notice:not([hidden]),#territory-payout:not([hidden]) {animation:field-reveal .28s cubic-bezier(.15,.55,.3,1)}
 @keyframes field-reveal {from{opacity:0;translate:0 9px;scale:.96}}
-#field-note {align-items:center;max-width:min(335px,36vw);border-left:2px solid #d9b680}
+#field-messages {position:absolute;left:var(--margin);bottom:clamp(34px,6vh,60px);display:grid;gap:6px;max-width:min(320px,34vw)}
+#field-messages :is(#field-note,#game-toast) {position:relative;inset:auto;max-width:100%}
+#field-note {align-items:center;border-left:2px solid #d9b680}
+#atlas-stage .atlas-pin[data-owner=neutral]:not([data-strategic]) {background:#cdc6a9}
 #field-note strong {display:block;margin-bottom:2px;color:#ffe8b1;font:700 14px Georgia,serif}
 #field-note p {line-height:1.35}
 #end-illustration {display:grid;justify-content:center}
@@ -826,10 +829,11 @@ body.lobby-open #duel-lobby {max-width:none;padding:clamp(16px,2.4vw,27px);borde
   #duel-indicator {top:227px;left:10px}
   #territory-alert {top:253px;left:10px}
   #territory-payout {top:228px;left:10px}
-  #field-note {max-width:min(49vw,260px)}
+  #field-messages {left:10px;bottom:115px;max-width:min(49vw,260px)}
   #control-guide {grid-template-columns:1fr}
   .pointer-diagram {justify-content:start}
 }
+@media(pointer:coarse){#field-messages {bottom:calc(191px + env(safe-area-inset-bottom))}}
 @media(prefers-reduced-motion:reduce){
   .lobby-modes label {transition:none}
   .lobby-modes label:hover {transform:none}

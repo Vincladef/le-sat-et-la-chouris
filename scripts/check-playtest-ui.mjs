@@ -18,7 +18,7 @@ const fixture=`
         const rewards=[{kind:'gold',value:88},{kind:'coupon',target:'turbo',value:32},{kind:'coupon',target:'radar',value:28}];
         session.reward(rewards[1]);
         session.reward(rewards[1]);
-        menu.showChest({chestType:'ordinary',rewards});
+        presentChest({chestType:'ordinary',rewards});
       },
       remotePlayers:()=>connectedOpponent.allPositions().map(at=>at.slot),
       fill(){
