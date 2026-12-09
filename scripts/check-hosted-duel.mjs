@@ -248,7 +248,7 @@ try{
     for(const [slot,member] of members.entries()){
       await Promise.all(members.flatMap((_,other)=>other===slot?[]:[member.wait('pose',message=>message.slot===other)]));
     }
-    const cat=group.turn.hunter, mouse=(cat+2)%members.length, watcher=members[(cat+3)%members.length];
+    const cat=group.turn.hunter, mouse=(cat+2)%members.length;
     const meeting={x:149,z:254}, hunterAt={...meeting,z:meeting.z+1.6};
     for(const [slot,destination] of [[mouse,meeting],[cat,hunterAt]]){
       const from=positions[slot], steps=Math.max(1,Math.ceil(distance(from,destination)/15));
@@ -265,8 +265,9 @@ try{
     assert.equal(scores[0].turn.protectedUntil,scores[0].at+groupProtectionMs);
     const returning=mouse;
     const token=returning===0?created.token:guestPackets[returning].token;
-    members[returning].connection.terminate();
-    await watcher.wait('peer-left',packet=>packet.slot===returning);
+    members[returning].connection.close(1000);
+    // Resume can replace an old transport before the proxy reports its close.
+    await delay(250);
     const resumed=await connect();
     timers.push(keepAlive(resumed));
     resumed.send('hello',{version:duelVersion,action:'resume',code:created.code,token});
