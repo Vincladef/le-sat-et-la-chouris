@@ -17,6 +17,8 @@ export function fieldCompass(){
     last=now;host.dataset.role=role;
     const heading=-observer.yaw;
     const tint=role==='sat'?'#f6bf7d':'#ffa09b';
+    const near=clues.some(clue=>clue.kind==='near');
+    host.toggleAttribute('data-near',near);
     const location=places.find(place=>place.id===selected);
     const nearest=places.map(place=>({...place,distance:Math.hypot(place.x-observer.x,place.z-observer.z)}))
       .sort((a,b)=>a.distance-b.distance);
@@ -35,17 +37,28 @@ export function fieldCompass(){
       if(major){ctx.fillStyle='#f2e5c4';ctx.font='700 18px Georgia';ctx.textAlign='center';ctx.fillText(labels[i/9],x,17);}
     }
     for(const clue of clues){
-      const fixed=clue.className==='fix', near=clue.kind==='near';
-      const raw=near?0:angle(clue.bearing-heading);
+      if(clue.kind==='near'){
+        ctx.save();
+        ctx.globalAlpha=.78+Math.sin(time*(role==='sat'?4:7))*.17;
+        ctx.fillStyle=role==='sat'?'#ffc166':'#ff7169';
+        ctx.fillRect(6,37,w-12,13);
+        ctx.strokeStyle=role==='sat'?'#543723':'#622529';
+        ctx.lineWidth=1.5;
+        for(let x=10;x<w-7;x+=13){ctx.beginPath();ctx.moveTo(x,49);ctx.lineTo(x+7,38);ctx.stroke();}
+        ctx.restore();
+        continue;
+      }
+      const fixed=clue.className==='fix';
+      const raw=angle(clue.bearing-heading);
       const x=Math.max(12,Math.min(w-12,project(raw)));
-      const width=near?w-24:Math.min(w*.81,Math.max(9,clue.width*w/span));
+      const width=Math.min(w*1.65,Math.max(9,clue.width*w/span));
       const half=Math.min(x-5,w-x-5,width/2);
       const y=clue.className==='sector'||near?42:52;
       const ink=fixed?'#fff1c1':clue.className==='pulse'?'#ff8b79':tint;
       const glow=ctx.createLinearGradient(x-half,y,x+half,y);
       glow.addColorStop(0,ink+'00');glow.addColorStop(.47,ink);glow.addColorStop(.53,ink);glow.addColorStop(1,ink+'00');
-      ctx.globalAlpha=clue.alpha*(near?.53+Math.sin(time*(role==='sat'?4:9))*.23:clue.className==='sector'?.5:.84);
-      ctx.fillStyle=glow;ctx.fillRect(x-half,y-3,half*2,near?10:fixed?8:6);
+      ctx.globalAlpha=clue.alpha*(clue.className==='sector'?.64:.84);
+      ctx.fillStyle=glow;ctx.fillRect(x-half,y-3,half*2,fixed?8:6);
       if(fixed||clue.className==='pulse'){ctx.fillStyle=ink;ctx.fillRect(x-1,y-6,2,12);}
       if(clue.distance!==undefined){
         ctx.fillStyle='#f5dfb9';ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.fillText((clue.exact?'':'≈ ')+clue.distance+' m',x,45);

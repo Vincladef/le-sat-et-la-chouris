@@ -2,7 +2,6 @@ import { openDuelSocket } from './duel-transport.js';
 import { interpolatePose, poseIntervalMs, duelRole, duelVersion, modes } from './duel-rules.js';
 import { scoutFigure } from './rival.js';
 import { camouflage } from './power-effects.js';
-import { playerNameplate } from './player-nameplate.js';
 
 const errors={
   missing:'Cette invitation est invalide ou a expiré.', full:'Ce salon a déjà deux joueurs.',
@@ -21,8 +20,7 @@ export function onlineDuel(scene){
   const invite=document.querySelector('#duel-invite'), roomInfo=document.querySelector('#duel-room');
   const start=document.querySelector('#duel-enter'), copy=document.querySelector('#duel-copy'), leave=document.querySelector('#duel-leave');
   const indicator=document.querySelector('#duel-indicator'), appearance=scoutFigure(), rock=camouflage('stone');
-  const nameplate=playerNameplate();
-  scene.add(appearance.root,rock,nameplate.sprite);
+  scene.add(appearance.root,rock);
   nickname.value=localStorage.getItem('duel-nickname')??'';
   nickname.addEventListener('input',()=>localStorage.setItem('duel-nickname',nickname.value));
   appearance.root.visible=rock.visible=false;
@@ -487,8 +485,6 @@ export function onlineDuel(scene){
       appearance.pose(ghost.yaw+Math.PI,ghost.grounded?Math.min(1,ghost.speed/10):.19,now/1000,false);
       rock.position.copy(appearance.root.position);
     }
-    const head=appearance.root.visible&&distance<=55&&local?.started?{x:ghost.x,y:ghost.y+(ghost.crawling?.78:1.88),z:ghost.z}:null;
-    nameplate.update(room?.names?.[1-slot],head&&game.canSeeDuelTag(head)?head:null);
     if(room&&local?.started){
       indicator.hidden=false;
       const summary=!online?'Reconnexion au duel…':fresh?'Duel · '+Math.round(rtt)+' ms':held?'Synchronisation de l’adversaire…':'En attente de l’adversaire…';

@@ -18,7 +18,7 @@ export function expeditionMenu(map,getSession,actions) {
   const packInfo=$('#inventory-detail');
   const testResult=$('#test-gold-result');
   let economyKey='';
-  let tab='skills', chosen='turbo', held=null, inspected=null, dragSource=null;
+  let tab='skills', chosen='turbo', held=null, inspected=null;
   const paths=powerCatalog($('#skill-branches'),skillList,(id,reveal)=>{
     if(chosen!==id) shopFeedback.textContent='';
     chosen=id;
@@ -110,6 +110,7 @@ export function expeditionMenu(map,getSession,actions) {
       return '<section class="inventory-group"><h3>'+icon(branch.icon,19)+branch.name+'</h3><div class="inventory-tiles">'+entries.map(tile).join('')+'</div></section>';
     }).join(''):'<p class="empty-sac">Ton sac est vide. Ouvre un coffre ou achète un équipement.</p>';
     renderBar(slots,session,{interactive:true});
+    slots.children[session.state.slot]?.scrollIntoView({block:'nearest',inline:'nearest'});
     selection();
     if(inspected) inspectItem(inspected);
   }
@@ -118,8 +119,8 @@ export function expeditionMenu(map,getSession,actions) {
     for(const button of items.querySelectorAll('[data-item]')){
       button.setAttribute('aria-pressed',String(button.dataset.item===held));
     }
-    equipHelp.textContent=held?'Choisis un emplacement pour '+byId[held].name+'.':
-      'Double-clic pour équiper. Glisse un objet pour choisir sa case.';
+    equipHelp.textContent=held?'Clique dans la barre pour placer '+byId[held].name+'.':
+      'Glisse les objets pour changer leur ordre. Double-clic pour sélectionner.';
   }
 
   function render(){
@@ -217,7 +218,7 @@ export function expeditionMenu(map,getSession,actions) {
       held=item.dataset.pack==='thermal'?'binoculars':item.dataset.pack;
       showDetails(held);
       go('inventory');
-      slots.querySelector('button').focus({preventScroll:true});
+      slots.querySelector('button')?.focus({preventScroll:true});
       return;
     }
     const purchase=event.target.closest('[data-buy]');
@@ -259,10 +260,7 @@ export function expeditionMenu(map,getSession,actions) {
     const option=event.target.closest('[data-item]');
     if(!option) return;
     const session=getSession(), id=option.dataset.item, index=session.equipFirst(id);
-    if(index<0){
-      equipHelp.textContent='Barre pleine. Clique sur la case à remplacer.';
-      return;
-    }
+    if(index<0) return;
     held=null;
     session.select(index);
     actions.equipped(index);
@@ -277,6 +275,7 @@ export function expeditionMenu(map,getSession,actions) {
     const index=Number(option.dataset.slot), session=getSession();
     session.select(index);
     if(held&&session.equip(index,held)){
+      session.select(index);
       held=null;
       actions.equipped(index);
     }
@@ -299,7 +298,6 @@ export function expeditionMenu(map,getSession,actions) {
     }
     event.dataTransfer.setData('text/plain',item);
     event.dataTransfer.effectAllowed='move';
-    dragSource=row.dataset.slot===undefined?null:Number(row.dataset.slot);
   }
   items.addEventListener('dragstart',drag);
   slots.addEventListener('dragstart',drag);
@@ -311,7 +309,6 @@ export function expeditionMenu(map,getSession,actions) {
     if(!node||!event.dataTransfer) return;
     event.preventDefault();
     const index=Number(node.dataset.slot), item=event.dataTransfer.getData('text/plain'), session=getSession();
-    dragSource=null;
     if(session.equip(index,item)){
       session.select(index);
       held=null;
@@ -319,41 +316,6 @@ export function expeditionMenu(map,getSession,actions) {
       showDetails(item);
       renderInventory();
       animateSlot(index);
-    }
-  });
-  function removeSlot(index){
-    const session=getSession();
-    session.equip(index,null);
-    held=null;
-    actions.equipped(index);
-    renderInventory();
-    animateSlot(index);
-  }
-  panel.addEventListener('dragover',event=>{
-    if(tab==='inventory'&&dragSource!==null&&!event.target.closest('[data-slot]')) event.preventDefault();
-  });
-  panel.addEventListener('drop',event=>{
-    if(tab!=='inventory'||dragSource===null||event.target.closest('[data-slot]')) return;
-    event.preventDefault();
-    const index=dragSource;
-    dragSource=null;
-    removeSlot(index);
-  });
-  slots.addEventListener('dragend',()=>{dragSource=null;});
-  slots.addEventListener('keydown',event=>{
-    if(event.key!=='Delete') return;
-    const slot=event.target.closest('[data-slot]');
-    if(!slot) return;
-    event.preventDefault();
-    const index=Number(slot.dataset.slot);
-    removeSlot(index);
-    slots.children[index]?.focus({preventScroll:true});
-  });
-  slots.addEventListener('contextmenu',event=>{
-    const slot=event.target.closest('[data-slot]');
-    if(slot){
-      event.preventDefault();
-      removeSlot(Number(slot.dataset.slot));
     }
   });
   $('#back-to-lobby').addEventListener('click',()=>actions.backToLobby());
@@ -372,7 +334,7 @@ export function expeditionMenu(map,getSession,actions) {
   return {open,go,render,showChest,panel,chest,refreshEconomy,purchaseReceipt,
     purchaseNotice(message){shopFeedback.textContent=message;},
     tab:()=>tab,
-    reset(){shopFeedback.textContent='';held=dragSource=null;showDetails();chosen='turbo';paths.reset();testResult.textContent='';render();},
+    reset(){shopFeedback.textContent='';held=null;showDetails();chosen='turbo';paths.reset();testResult.textContent='';render();},
   };
 }
 

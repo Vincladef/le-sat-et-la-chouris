@@ -288,18 +288,18 @@ export function explorer(camera,canvas,height,obstacles,surfaces) {
     return best;
   }
 
-  function sight(at,thermal){
+  function sight(at,thermal,low=false){
     const eye=camera.position, dx=at.x-eye.x,dy=at.y-eye.y,dz=at.z-eye.z;
     const count=Math.ceil(Math.hypot(dx,dy,dz)/.75);
     const trees=new Set();
     for(let i=1;i<count;i++){
       const t=i/count,x=eye.x+dx*t,y=eye.y+dy*t,z=eye.z+dz*t;
-      if(height(x,z)>y+.06||solidAt(x,y,z,true)) return false;
+      if(height(x,z)>y+.06||solidAt(x,y,z,thermal)) return false;
       if(thermal) continue;
       for(const tree of obstacles.nearby(x,z)){
         if(tree.tree&&y>tree.bottom+1.5&&y<tree.top&&Math.hypot(x-tree.x,z-tree.z)<tree.r*2.7) trees.add(tree);
       }
-      if(trees.size>3) return false;
+      if(trees.size>(low?1:3)) return false;
     }
     return true;
   }

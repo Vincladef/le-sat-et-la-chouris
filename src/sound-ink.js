@@ -9,6 +9,7 @@ const styles={
   burst:{power:1.72,life:860,rays:6,lift:2.05},
   tap:{power:.91,life:560,rays:3,lift:1.45},
 };
+const cueIntervals={step:1750,rush:1050,jet:1250};
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const polar=(r,a)=>[r*Math.cos(a),r*Math.sin(a)];
 
@@ -91,15 +92,18 @@ export function soundInk(scene,ground){
   const continuous=new Map();
   const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-  function show(sound,listener,role,now){
+  function show(sound,listener,role,now,nearby=false){
     if(sound.precision!=='near'&&sound.precision!=='area') return;
     const {x,z,uncertainty}=sound;
     if(![x,z,uncertainty,sound.volume,sound.clarity].every(Number.isFinite)||uncertainty<=0) return;
     const distance=Math.hypot(x-listener.x,z-listener.z);
     if(distance>225) return;
-    const key=styleOf(sound), style=styles[key], near=sound.precision==='near'&&sound.clarity>=.5&&distance<=55;
+    const key=styleOf(sound), style=styles[key];
+    const ordinary=sound.family==='step'&&!sound.highlight;
+    const near=sound.precision==='near'&&sound.clarity>=.5&&distance<=55&&!(nearby&&ordinary);
     if(sound.continuous){
-      if(now-(continuous.get(key)??-Infinity)<1150) return;
+      const interval=cueIntervals[key]??1150;
+      if(now-(continuous.get(key)??-Infinity)<interval+(nearby&&ordinary?450:0)) return;
       continuous.set(key,now);
     }
     const stamp=pool.find(entry=>entry.until<=now)??pool.reduce((a,b)=>a.until<b.until?a:b);

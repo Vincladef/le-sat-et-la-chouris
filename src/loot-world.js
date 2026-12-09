@@ -1,6 +1,6 @@
 import { coinTier } from './economy.js';
 import { allowsFlagDefense } from './territory-rules.js';
-import { chestNoiseKind, soundFamily, soundPerception, soundRange } from './sound-rules.js';
+import { soundTuning, chestNoiseKind, soundFamily, soundPerception, soundRange } from './sound-rules.js';
 import * as T from 'three';
 import { byId, chestTypes } from './catalog.js';
 import { coinReach } from './economy.js';
@@ -510,11 +510,11 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
       }
       return;
     }
-    if(!player.grounded) return;
+    if(!player.grounded||player.speed<soundTuning.quietSpeed) return;
     const running=movement.stamina().running;
     const turbo=session.activeEffect('turbo');
     footTravel+=walked;
-    if(footTravel<(running||turbo?3.4:1.75)) return;
+    if(footTravel<(running||turbo?soundTuning.runningStep:soundTuning.walkingStep)) return;
     footTravel=0;
     addMark(player,'player',session.state.seconds,62);
     emit(player.x,player.y,player.z,{duration:1.8,

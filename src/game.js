@@ -12,7 +12,7 @@ import { territoryFlags } from './territory-flags.js';
 import { soloRival } from './rival.js';
 import { blocksGameShortcut } from './game-input.js';
 import { captureCheck, modes, respawnPoint, respawnProtectionMs, roundMs } from './duel-rules.js';
-import { huntTuning, mapIntel, tracking } from './tracking.js';
+import { mapIntel, tracking } from './tracking.js';
 import { regionalHeight } from './regions.js';
 import { relayWorld } from './relay-world.js';
 import { clamp } from './geometry.js';
@@ -29,7 +29,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   const soundStamps=soundInk(scene,regionalHeight);
   const relays=relayWorld(scene), flights=new Map();
   const disputed=new Map();
-  let seat=0, relayChoice=null;
+  let seat=0, wasNear=false;
   let destination=null;
   let charge=null, jetInput=null, motorAt=-Infinity;
   const loud=document.querySelector('#sound-toggle');
@@ -84,7 +84,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     },
     heard(signal){
       const listener=movement.location(), {yaw}=listener;
-      if(session.state.started&&!session.state.result&&movement.isActive()) soundStamps.show(signal,listener,session.state.role,performance.now());
+      if(session.state.started&&!session.state.result&&movement.isActive()) soundStamps.show(signal,listener,session.state.role,performance.now(),search.nearby(session.state.seconds));
       const pan=Math.cos(signal.bearing+yaw);
       const cue=({chest:'chest',explosion:'alert',collect:'coin',radarExact:'alert',net:'take',jetpack:'jet'})[signal.family]??'step';
       audio.play(cue,signal.volume,pan,signal.clarity);
@@ -177,7 +177,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     movement.pause(false);
     if(!onlineRound&&startTime!==null) practicePausedAt??=performance.now();
     for(const dialog of [menu.panel,menu.chest,context,end]) if(dialog.open) dialog.close();
-    connectedOpponent.open();
+    map.cancelRelay();connectedOpponent.open();
     if(!onlineRound&&session.state.result) document.querySelector('#enter-label').textContent='Nouvel essai solo';
   }
 
@@ -190,6 +190,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   }
 
   function closeMenu(travel=false) {
+    map.cancelRelay();
     if(menu.panel.open) menu.panel.close();
     if(!session.state.result&&(travel||movement.hasStarted())) movement.resume();
     else document.querySelector('#enter').focus({preventScroll:true});
@@ -295,14 +296,12 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   function closeChoice(){
     if(!context.open) return;
     context.close();
-    relayChoice=null;
     if(!session.state.result) movement.resume();
   }
   context.addEventListener('cancel',event=>{event.preventDefault();closeChoice();});
   document.querySelector('#power-choice-close').addEventListener('click',closeChoice);
 
   function choosePower(id){
-    relayChoice=null;
     const choices=skills.expansion.choices(id);
     if(!choices.length){feedback('Aucun double actif et accessible',id);return;}
     movement.pause(false);
@@ -390,6 +389,8 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     if(!canUse()||movement.observer()||!enemy||session.state.role!=='sat'||session.state.seconds<protectionUntil||
       onlineRound&&!connectedOpponent.canCapture()) return false;
     const target={...enemy,y:enemy.y+(enemy.air??0)};
+    const chest={...target,y:target.y+(target.crawling?.43:1.13)};
+    if(!movement.project(chest)||!movement.sight(chest,false,target.crawling)) return false;
     return captureCheck(movement.location(),target,regionalHeight,(from,to)=>
       movement.clearTo(to.x,to.y,to.z,from)&&!world.smokeBetween(from,to));
   }
@@ -426,34 +427,21 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
 
   function chooseRelay(relay){
     if(flights.has(seat)) return;
-    const reachable=reachableTerritories(relay.id,flags.controls);
-    movement.pause(false);
-    relayChoice=relay.id;
-    document.querySelector('#power-choice-title').textContent='Relais d’origami';
-    const help=document.createElement('p');
-    help.textContent=flags.controls(relay.id)?'Voyage gratuit entre relais alliés reliés.':'Conquiers ce territoire pour utiliser son relais.';
-    contextOptions.replaceChildren(help,...flags.signals().filter(flag=>flag.id!==relay.id)
-      .sort((a,b)=>Number(reachable.has(b.id))-Number(reachable.has(a.id))||
-        Math.hypot(a.x-relay.x,a.z-relay.z)-Math.hypot(b.x-relay.x,b.z-relay.z)).map(flag=>{
-        const button=document.createElement('button');
-        const to=relayAnchor(sitesById[flag.id]), distance=Math.round(Math.hypot(to.x-relay.x,to.z-relay.z));
-        button.type='button';
-        button.disabled=!reachable.has(flag.id);
-        button.textContent=flag.label+' · '+distance+' m'+(button.disabled?(flag.owner==='player'?' · réseau coupé':' · à conquérir'):'');
-        button.addEventListener('click',()=>{
-          const from=relayChoice;
-          closeChoice();
-          if(onlineRound){
-            if(!connectedOpponent.travel(from,flag.id)) feedback('Relais indisponible pendant la reconnexion','cycle');
-          }else{
-            const at=relayAnchor(sitesById[from]);
-            flights.set(seat,{...relayFlight(at,to,Date.now()),slot:seat,status:'preparing',destination:flag.id});
-            hud.note('Préparation du décollage','cycle');
-          }
-        });
-        return button;
-      }));
-    context.showModal();
+    openMenu('map');
+    map.planRelay(relay.id,()=>reachableTerritories(relay.id,flags.controls),id=>{
+      const current=movement.location();
+      if(flights.has(seat)||!reachableTerritories(relay.id,flags.controls).has(id)||
+        Math.hypot(current.x-relay.x,current.z-relay.z)>territoryTuning.relayReach+1) return false;
+      if(onlineRound){
+        if(!connectedOpponent.travel(relay.id,id)) return false;
+      }else{
+        const to=relayAnchor(sitesById[id]);
+        flights.set(seat,{...relayFlight(relay,to,Date.now()),slot:seat,status:'preparing',destination:id});
+        hud.note('Préparation du décollage','cycle');
+      }
+      closeMenu();
+      return true;
+    });
   }
 
   function landRelay(at){
@@ -483,7 +471,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     practicePausedAt=null;
     lastSound=-1;
     protectionUntil=0;
-    search.reset();soundStamps.clear();destination=null;flights.clear();disputed.clear();seat=0;
+    search.reset();wasNear=false;soundStamps.clear();destination=null;flights.clear();disputed.clear();seat=0;
     atlasTime=0;
     unzoom();
     menu.reset();
@@ -582,8 +570,10 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       return;
     }
     if(!movement.isActive()||menu.panel.open) return;
-    if(/^Digit[1-6]$/.test(event.code)){
-      event.preventDefault();select(Number(event.code.slice(-1))-1);
+    if(/^Digit[1-5]$/.test(event.code)){
+      event.preventDefault();
+      const slot=session.nearbySlots()[Number(event.code.slice(-1))-1];
+      if(session.state.bar[slot]) select(slot);
     }
     if(key==='b'){
       event.preventDefault();
@@ -628,7 +618,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       session.score([room.scores[slot],room.scores[1-slot]],null);
       protectionUntil=room.respawnAt?Math.max(0,connectedOpponent.secondsAt(room.respawnAt+respawnProtectionMs)):0;
       startTime=null;practicePausedAt=null;lastSound=-1;atlasTime=0;
-      unzoom();menu.reset();hud.reset();skills.reset();flags.reset();search.reset();soundStamps.clear();destination=null;world.reset(room.seed);
+      unzoom();menu.reset();hud.reset();skills.reset();flags.reset();search.reset();wasNear=false;soundStamps.clear();destination=null;world.reset(room.seed);
       const spawn=respawnPoint(slot,room.scores[0]+room.scores[1]);
       const point=own??spawn;
       prepare(point.x,point.z,point.yaw);
@@ -645,9 +635,6 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     duelPose(){
       const state=session.state;
       return {...movement.location(),started:onlineRound&&state.started,hidden:session.activeEffect('spectre'),disguised:skills.expansion.disguised()};
-    },
-    canSeeDuelTag(point){
-      return movement.isActive()&&movement.sight(point,false)&&!world.smokeBetween(movement.view(),point);
     },
     duelMessage(message){hud.note(message,'cycle');},
     economyDuel(wallet,receipt){
@@ -675,7 +662,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     },
     scoreDuel(message,slot){
       if(!onlineRound) return;
-      flights.clear();search.reset();
+      flights.clear();search.reset();wasNear=false;
       const {scores,winner}=message;
       session.score([scores[slot],scores[1-slot]],null);
       if(winner!==null){
@@ -802,15 +789,12 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       relays.animate(view,flights,transportTime);
       const enemy=rival.position(), candidates=[enemy,...rival.illusions()].filter(Boolean);
       if(!onlineRound) search.sample(flying,candidates,seconds,skills.jammed());
-      const visible=candidates.filter(actor=>{
-        const at={...actor,y:actor.y+(actor.air??0)+(actor.crawling?.43:1.13)};
-        return !actor.hidden&&!actor.disguised&&Math.hypot(view.x-actor.x,view.z-actor.z)<=huntTuning.visualRange&&
-          movement.sight(at,false)&&!world.smokeBetween(view,at);
-      });
-      if(visible.length) search.visual(visible,seconds);
+      const nearby=search.nearby(seconds);
+      if(nearby&&!wasNear&&session.state.started) audio.play(session.state.role==='sat'?'hunt':'hunted',.65);
+      wasNear=nearby;
       const marks=skills.signals(), territories=flags.signals();
       for(const [id,mark] of disputed) if(mark.end<seconds) disputed.delete(id);
-      const mapMarks=[...mapIntel(marks),...search.map(seconds),...territories,...disputed.values()];
+      const mapMarks=[...mapIntel(marks),...territories,...disputed.values()];
       hud.update(world,zoom,charge?chargePower(now):null,skills,flags,{capture:canCapture(),view,territories,destination,relay:nearRelay(),
         clues:search.clues(view,marks,seconds,skills.jammed()||skills.opticsBlocked()),mapMarks});
       if(menu.panel.open&&menu.tab()==='map'&&now-atlasTime>110){

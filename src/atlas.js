@@ -3,6 +3,7 @@ import { biomeAt, regionalHeight, roads, sites, wetAt, worldEdge } from './regio
 import { trails } from './land.js';
 import { fakeNoises } from './catalog.js';
 import { drawSignals } from './map-signals.js';
+import { relayAnchor, sitesById } from './territory-rules.js';
 
 const range=worldEdge*2;
 const mapColors={
@@ -77,7 +78,9 @@ export function atlas(movement,prepare,actions) {
   const soundConfirm=document.querySelector('#sound-confirm');
   const targetPanel=document.querySelector('#map-target'), targetNote=document.querySelector('#map-target-note');
   const targetConfirm=document.querySelector('#map-target-confirm');
-  let targetAction=null;
+  let targetAction=null, relay=null;
+  const relayPanel=document.querySelector('#map-relay'), relayNote=document.querySelector('#map-relay-note');
+  const relayConfirm=document.querySelector('#map-relay-confirm');
   const devices=document.querySelector('#map-networks'), networkSelect=document.querySelector('#network-select');
   const networkState=document.querySelector('#network-state'), commands=document.querySelector('#network-commands');
   const networkDelay=document.querySelector('#network-delay'), delayLabel=document.querySelector('#network-delay-label');
@@ -133,11 +136,15 @@ export function atlas(movement,prepare,actions) {
     canvas.style.height=zoom*100+'%';
     canvas.style.left=(.5-centerX*zoom)*100+'%';
     canvas.style.top=(.5-centerZ*zoom)*100+'%';
+    const reachable=relay?.reachable();
     const territories=new Map(detected.filter(mark=>mark.kind==='territory-flag').map(mark=>[mark.id,mark]));
     for(let i=0;i<sites.length;i++){
       const site=sites[i], flag=territories.get(site.id);
       position(pins[i],site.x,site.z);
       pins[i].dataset.owner=flag?.owner??'neutral';
+      pins[i].toggleAttribute('data-relay-origin',relay?.origin===site.id);
+      pins[i].toggleAttribute('data-relay-locked',!!relay&&relay.origin!==site.id&&!reachable.has(site.id));
+      pins[i].toggleAttribute('data-relay-open',!!relay&&relay.origin!==site.id&&reachable.has(site.id));
       pins[i].toggleAttribute('data-strategic',!!flag?.strategic);
       pins[i].title=site.name+(flag?.strategic?' · Objectif stratégique':flag?.owner==='player'?' · Allié':flag?.owner==='rival'?' · Adverse':' · Neutre');
     }
@@ -146,6 +153,23 @@ export function atlas(movement,prepare,actions) {
     const project=(x,z)=>[size*(.5+(normalized(x)-centerX)*zoom),size*(.5+(normalized(z)-centerZ)*zoom)];
     ink.clearRect(0,0,size,size);
     drawSignals(ink,detected,project,zoom*size/range,sessionTime,size,{labels:true});
+    if(relay){
+      const from=relayAnchor(sitesById[relay.origin]), onRoute=chosen.id!==relay.origin&&reachable.has(chosen.id);
+      relayConfirm.disabled=!onRoute;
+      if(onRoute){
+        const to=relayAnchor(chosen);
+        const metres=Math.round(Math.hypot(to.x-from.x,to.z-from.z));
+        const [x,z]=project(from.x,from.z),[dx,dz]=project(to.x,to.z);
+        relayNote.textContent=chosen.name+' · '+metres.toLocaleString('fr-FR')+' m';
+        ink.save();ink.setLineDash([9,6]);ink.lineCap='round';
+        ink.beginPath();ink.moveTo(x,z);ink.lineTo(dx,dz);
+        ink.strokeStyle='#26352d';ink.lineWidth=7;ink.stroke();
+        ink.strokeStyle='#ffe0a2';ink.lineWidth=3.4;ink.stroke();ink.restore();
+      }else relayNote.textContent=chosen.id===relay.origin?
+        reachable.size>1?'Sélectionne un relais bleu sur la carte.':
+          reachable.size?'Conquiers un territoire relié pour voyager.':'Conquiers le territoire du relais de départ.':
+        'Ce relais est hors de ta chaîne de territoires.';
+    }
     if(soundPoint){
       const [x,z]=project(soundPoint.x,soundPoint.z);
       ink.strokeStyle='#c69ae2';ink.lineWidth=4;
@@ -199,7 +223,7 @@ export function atlas(movement,prepare,actions) {
   }
 
   function open(){
-    visit.hidden=actions.canTravel?.()===false;
+    cancelRelay();
     texture();
     const here=movement.location();
     const nearest=sites.reduce((best,site)=>Math.hypot(site.x-here.x,site.z-here.z)
@@ -216,14 +240,36 @@ export function atlas(movement,prepare,actions) {
     stage.classList.remove('select-noise');
   }
 
+  function cancelRelay(){
+    const active=!!relay;
+    relay=null;relayPanel.hidden=true;
+    route.hidden=false;visit.hidden=actions.canTravel?.()===false;
+    stage.removeAttribute('data-relay-mode');
+    if(active) paint();
+  }
+
+  function planRelay(origin,reachable,confirm){
+    clearTarget();
+    relay={origin,reachable,confirm};
+    relayPanel.hidden=false;route.hidden=visit.hidden=true;
+    stage.setAttribute('data-relay-mode','');
+    choose(sitesById[origin]);
+  }
+
+  relayConfirm.addEventListener('click',()=>{
+    if(!relay||chosen.id===relay.origin||!relay.reachable().has(chosen.id)) return;
+    if(!relay.confirm(chosen.id)) relayNote.textContent='Trajet indisponible. Vérifie le relais de départ et ta connexion.';
+  });
+  document.querySelector('#map-relay-cancel').addEventListener('click',cancelRelay);
+
   function planTarget(text,action){
-    clearTarget();targetAction=action;targetNote.textContent=text;
+    cancelRelay();clearTarget();targetAction=action;targetNote.textContent=text;
     targetPanel.hidden=false;targetConfirm.disabled=true;
     stage.classList.add('select-noise');paint();
   }
 
   function planSound(){
-    soundPoint=null;
+    cancelRelay();soundPoint=null;
     soundPanel.hidden=false;
     stage.classList.add('select-noise');
     soundTarget.textContent='Choisis un point sur la carte.';
@@ -304,7 +350,7 @@ export function atlas(movement,prepare,actions) {
   toggle.disabled=false;
   select.addEventListener('change',()=>choose(sites.find(site=>site.id===select.value)));
   visit.addEventListener('click',()=>{
-    if(actions.canTravel?.()===false) return;
+    if(relay||actions.canTravel?.()===false) return;
     const [x,z,yaw,pitch]=chosen.view;
     prepare(x,z,yaw);
     movement.visit(x,z,yaw,pitch);
@@ -343,7 +389,7 @@ export function atlas(movement,prepare,actions) {
     else {soundTarget.textContent='Point choisi. Sélectionne le bruit et le délai.';soundConfirm.disabled=false;}
     paint();
   },true);
-  return {open,texture,planSound,planTarget,signals(next,time){
+  return {open,texture,planSound,planTarget,planRelay,cancelRelay,signals(next,time){
     detected=next;sessionTime=time;
     updateNetworks();
     paint();

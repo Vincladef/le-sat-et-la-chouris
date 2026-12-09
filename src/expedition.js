@@ -6,10 +6,13 @@ import { defaultMode, modes, roundMs } from './duel-rules.js';
 const period=roundMs/1000;
 const timedEffects=new Set(['turbo','hearing','spectre','jam','saboteur','glider','tracks']);
 
+export const visibleGearSlots=5;
+export const wrapSlot=(index,length)=>length?(index%length+length)%length:0;
+
 export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
   const events=[], wallet=newWallet();
   const state={
-    seed,mode,score:[0,0],gold:0,fragments:0,spendFragments:true,owned:new Set(),cooldowns:new Map(),effects:new Map(),bar:Array(6).fill(null),slot:0,
+    seed,mode,score:[0,0],gold:0,fragments:0,spendFragments:true,owned:new Set(),cooldowns:new Map(),effects:new Map(),bar:[],slot:0,
     seconds:0,cycle:0,role:openingRole,remaining:period,voucher:0,started:false,result:null,
   };
   const owned=id=>state.owned.has(id);
@@ -79,22 +82,28 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
     if(wonLast!==null) event('point',{won:wonLast});
   }
 
-  function equip(index,id){
-    if(index<0||index>=state.bar.length||!Number.isInteger(index)) return false;
+  function equipFirst(id){
     if(id==='thermal') id='binoculars';
-    if(id!==null&&!owned(id)) return false;
-    const old=id===null?-1:state.bar.indexOf(id);
-    if(old>=0&&old!==index) state.bar[old]=state.bar[index];
-    state.bar[index]=id;
+    if(!owned(id)) return -1;
+    const index=state.bar.indexOf(id);
+    return index>=0?index:state.bar.push(id)-1;
+  }
+
+  function equip(index,id){
+    if(id==='thermal') id='binoculars';
+    const old=state.bar.indexOf(id);
+    if(old<0||!Number.isInteger(index)||index<0||index>=state.bar.length) return false;
+    const selected=state.bar[state.slot];
+    state.bar.splice(old,1);
+    state.bar.splice(index,0,id);
+    state.slot=Math.max(0,state.bar.indexOf(selected));
     return true;
   }
 
-  function equipFirst(id){
-    if(id==='thermal') id='binoculars';
-    const assigned=state.bar.indexOf(id);
-    if(assigned>=0) return assigned;
-    const vacant=state.bar.indexOf(null);
-    return equip(vacant,id)?vacant:-1;
+  function nearbySlots(){
+    const n=state.bar.length;
+    return Array.from({length:visibleGearSlots},(_,i)=>
+      n<=visibleGearSlots?i:wrapSlot(state.slot+i-2,n));
   }
 
   function status(id){
@@ -124,14 +133,14 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
   }
 
   return {state,owned,has:owned,price,offer,availability,purchase,syncEconomy,event,holdings,exchange,score,recharge,collect:credit,credit,reward,equip,equipFirst,status,use,tick,cooling,activeEffect,
-    resolve:id=>byId[id],
+    resolve:id=>byId[id],nearbySlots,
     cancelEffect(id){state.effects.delete(id);},
     soloPoint(won){
       const at=[...state.score];at[won?0:1]++;
       if(at[won?0:1]>=modes[state.mode].captures){state.score=at;this.finish(won);}else score(at,won);
     },
     finish(won){if(!state.result){state.result=won?'win':'loss';event('finish',{won});}},
-    select(index){state.slot=(index%state.bar.length+state.bar.length)%state.bar.length;},
+    select(index){state.slot=wrapSlot(index,state.bar.length);},
     drain(){return events.splice(0);},
   };
 }

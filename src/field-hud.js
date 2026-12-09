@@ -9,14 +9,15 @@ import { drawSignals } from './map-signals.js';
 export function renderBar(host,session,{interactive=false}={}) {
   const {state}=session;
   const cells=[];
-  for(let i=0;i<state.bar.length;i++){
+  const slots=interactive?state.bar.map((_,i)=>i):session.nearbySlots();
+  for(const [visibleIndex,i] of slots.entries()){
     const id=state.bar[i], item=byId[id==='binoculars'&&session.owned('thermal')?'thermal':id];
     const label='Emplacement '+(i+1)+(item?' · '+item.name:' · vide');
     const tag=interactive?'button':'div';
-    cells.push('<'+tag+(interactive?' type="button"':'')+' class="gear-slot'+(state.slot===i?' selected':'')+
+    cells.push('<'+tag+(interactive?' type="button"':'')+' class="gear-slot'+(item&&state.slot===i?' selected':'')+
       '" data-slot="'+i+'" aria-label="'+label+'" title="'+label+'"'+
       (interactive&&item?' draggable="true"':'')+'>'+
-      '<kbd>'+(i+1)+'</kbd><span class="slot-symbol">'+(item?icon(item.id,42):'')+'</span>'+
+      '<kbd>'+(interactive?i+1:visibleIndex+1)+'</kbd><span class="slot-symbol">'+(item?icon(item.id,42):'')+'</span>'+
       (!interactive&&id==='jetpack'?'<span class="slot-fuel" role="meter" aria-label="Énergie du jetpack" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></span>':'')+
       '<span class="slot-cooldown" hidden></span></'+tag+'>');
   }
@@ -96,7 +97,7 @@ export function fieldHud(movement,getSession,actions) {
   });
   bar.addEventListener('click',e=>{
     const slot=e.target.closest('[data-slot]');
-    if(slot) actions.select(Number(slot.dataset.slot));
+    if(slot&&getSession().state.bar[Number(slot.dataset.slot)]) actions.select(Number(slot.dataset.slot));
   });
 
   function setOverview(index){
@@ -287,11 +288,18 @@ export function fieldHud(movement,getSession,actions) {
       const signature=JSON.stringify([state.bar,state.slot,session.owned('thermal')]);
       if(signature!==cache) {
         cache=signature;
+        const oldPositions=new Map([...bar.children].map(node=>[node.dataset.slot,node.offsetLeft]));
         renderBar(bar,session);
+        if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&state.bar.length>5){
+          for(const node of bar.children){
+            const delta=(oldPositions.get(node.dataset.slot)??node.offsetLeft)-node.offsetLeft;
+            if(delta) node.animate([{transform:'translateX('+delta+'px)'},{transform:'translateX(0)'}],{duration:145,easing:'ease-out'});
+            else if(!oldPositions.has(node.dataset.slot)) node.animate([{opacity:.3},{opacity:1}],{duration:145});
+          }
+        }
       }
-      for(let i=0;i<state.bar.length;i++){
-        const id=state.bar[i], item=byId[id];
-        const gear=bar.children[i], cell=gear.lastElementChild;
+      for(const gear of bar.children){
+        const i=Number(gear.dataset.slot), id=state.bar[i], item=byId[id], cell=gear.lastElementChild;
         if(id==='jetpack'){
           const gauge=gear.querySelector('.slot-fuel'), ratio=flight.fuel/byId.jetpack.fuel;
           gauge.style.setProperty('--fuel',String(ratio));

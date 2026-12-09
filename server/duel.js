@@ -1,12 +1,12 @@
 import { allowsFlagDefense, connectionCount, flagAnchor, flagDuration, flagReach, relayFlight, reachableTerritories, relayAnchor, sitesById, territoryTuning } from '../src/territory-rules.js';
-import { soundFamily, soundPerception, soundRange } from '../src/sound-rules.js';
+import { soundFamily, soundPerception, soundRange, soundTuning } from '../src/sound-rules.js';
 import http from 'node:http';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { roomStore } from './rooms.js';
 import { regionalHeight, sites } from '../src/regions.js';
 import { captureCheck, captureTuning, defaultMode, duelRole, duelVersion, initialHunter, modes, poseAt, respawnPoint, respawnProtectionMs, roundMs, worldLimit } from '../src/duel-rules.js';
-import { huntContact, radarArea } from '../src/tracking.js';
+import { huntContact, radarArea, withoutProximityBearing } from '../src/tracking.js';
 import { acquire, chooseReward, coinTier, exchangeFragments, gather, newWallet, quote, settleHoldings, walletView } from '../src/economy.js';
 import { fixedLoot, findLoot, eligibleGround } from '../src/loot-layout.js';
 import { byId, fakeNoises } from '../src/catalog.js';
@@ -379,7 +379,7 @@ function updateTracking(socket,position,now){
     shift)]).filter(([,contact])=>contact?.until>now/1000));
   for(const [id,contact] of previous) if(!candidates.some(([key])=>key===id)&&contact.until>now/1000) samples.set(id,contact);
   socket.trackSamples=samples;
-  const contacts=[...samples.values()].sort((a,b)=>(a.bearing??0)-(b.bearing??0)).map(({at,until,...mark})=>
+  const contacts=withoutProximityBearing([...samples.values()],now/1000).sort((a,b)=>(a.bearing??0)-(b.bearing??0)).map(({at,until,...mark})=>
     ({...mark,age:now/1000-at,life:until-now/1000}));
   send(socket,{type:'tracking',contacts});
   const reciprocal=other?.transient?.reciprocal>now||socket.transient?.reciprocal>now;
@@ -831,7 +831,8 @@ async function message(socket,msg){
       now-(socket.lastScripted??-Infinity)<(byId.sound.cooldown-1)*1000)) return;
     if(fake&&!scripted&&(!['walk','sprint'].includes(kind)||!socket.owned.has('double')&&!socket.owned.has('ghost'))) return;
     if(!scripted&&soundFamily(kind)==='collect') return;
-    if(!fake&&(position.hidden||position.crawling&&soundFamily(kind)==='step')) return;
+    if(!fake&&(position.hidden||position.crawling&&soundFamily(kind)==='step'||
+      ['walk','sprint','turbo'].includes(kind)&&position.speed<soundTuning.quietSpeed)) return;
     const radius=scripted?worldLimit*3:fake?540:['flare','portal','explosion','substitution','blink','banish'].includes(kind)?1240:270;
     if(!spot(msg.at)||gap(point(msg.at),position)>radius) return;
     const range=soundRange(kind,Math.max(1,Math.min(kind==='flare'?2400:1200,Number(msg.range)||0)));

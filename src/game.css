@@ -53,7 +53,9 @@ body:has(dialog[open]) #intro,body:has(dialog[open]) #recenter {visibility:hidde
 #stamina-meter {height:5px;margin:0 4px 7px;border:1px solid #c8c79b91;background:#172b24b8;overflow:hidden}
 #stamina-meter > span {display:block;height:100%;background:#c9d29b;transform-origin:left center}
 #stamina-meter.tired > span {background:#edb480}
-#quickbar,#inventory-slots {display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+#quickbar {display:grid;grid-template-columns:repeat(5,1fr);gap:4px;overflow:hidden}
+#inventory-slots {display:flex;gap:4px;overflow-x:auto;padding:2px 2px 5px}
+#inventory-slots .gear-slot {flex:none}
 .gear-slot {
   position:relative;display:grid;place-items:center;isolation:isolate;width:clamp(38px,4.1vw,56px);aspect-ratio:1;
   background:var(--field-scratches),#21362bd6;border:1px solid #c9c39972;color:#e3ddba;padding:0;
@@ -678,6 +680,13 @@ body.capture-ready #reticle {width:23px;height:23px;border:2px solid #ffdc92;bor
 #atlas-stage .atlas-pin[data-owner="player"] {background:#80cce8}
 #atlas-stage .atlas-pin[data-owner="rival"] {background:#ec8b7b}
 #atlas-stage .atlas-pin[data-strategic] {outline:2px solid #efc66c;outline-offset:3px}
+#atlas-stage[data-relay-mode] .atlas-pin[data-relay-locked] {opacity:.30}
+#atlas-stage[data-relay-mode] .atlas-pin[data-relay-open] {background:#9ee3ed;outline:2px solid #e6ecbc;outline-offset:3px}
+#atlas-stage[data-relay-mode] .atlas-pin[data-relay-origin] {background:#ffd287;outline:3px double #f5d394;outline-offset:4px}
+#atlas-stage[data-relay-mode] .atlas-pin[aria-pressed=true] {opacity:1;box-shadow:0 0 0 4px #25483f}
+#map-relay p {min-height:2.5em}
+#inventory-slots {max-width:100%;scrollbar-width:thin}
+
 #power-options p {margin:0 0 8px;line-height:1.35;font-size:12px}
 #power-options {max-height:48dvh;overflow:auto}
 @media(max-width:780px){
