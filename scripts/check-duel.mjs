@@ -429,7 +429,8 @@ try{
   await travel(holder,raider,relay);
   holder.send('travel-start',{from:shelter.id,to:valley.id});
   const flight=await holder.wait('travel',data=>data.status==='preparing');
-  await holdPosition(holder,raider,flight.depart+30-clock);
+  await holdPosition(holder,raider,flight.depart-120-clock);
+  clock=flight.depart+30;
   await holder.wait('travel',data=>data.status==='flying');
   clock=flight.arrive+40;
   const arrived=await holder.wait('travel',data=>data.status==='landed');

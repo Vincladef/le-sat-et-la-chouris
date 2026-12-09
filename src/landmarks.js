@@ -48,7 +48,7 @@ export function makeLandmarks(scene,height,obstacles) {
     kit.lookoutShelter(b,peak+1.74,lane-.66,h+35,5.6,4.85,72);
     animations.push(trailPennant(b,peak+4.6,h+35,lane+3.9,'#a85e47',214));
     kit.giants(b,[[x-34,z-28,2.9,1,'#e3f0d7'],[x+1,z-32,3.5,2,'#fff1c8'],
-      [x+30,z-37,3.25,3,'#e4f0e2'],[x+62,z-32,3.45,0,'#e6edd2'],[x-44,z+16,2.32,2,'#e6efcb']]);
+      [x+30,z-37,3.25,3,'#e4f0e2'],[x+62,z-32,3.45,0,'#e6edd2'],[x-60,z+16,2.32,2,'#e6efcb']]);
     kit.landscapeRocks(b,[
       [x-29,z+20,7.3,3.8,5.1,granite,.38],[x-9,z+12,3.9,3.2,5.1,'#a2b197',.14],
       [x-4,z+37,8.0,4.0,6.6,granite,.78],[x+23,z+29,6.9,4.7,5.1,granite,.43],

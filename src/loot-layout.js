@@ -42,7 +42,7 @@ export function fixedLoot(seed){
     chest(...point(22,2.4),'ordinary',true);
   }
   const {rng:rand,coin,chest}=generator(seed,emit);
-  for(const [x,z,type] of [[175,-115,'perched'],[213,-115,'perched'],[250,268,'hidden']]){
+  for(const [x,z,type] of [[193,-115,'perched'],[231,-115,'perched'],[250,268,'hidden']]){
     chest(x,z,type,true);
   }
     for(const [index,site] of sites.entries()){

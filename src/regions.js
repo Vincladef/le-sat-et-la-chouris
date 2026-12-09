@@ -54,23 +54,24 @@ const originalHideouts=[
   {id:'hautesHerbes',name:'Le Replat des hautes herbes',x:652,z:100,radius:52,view:[637,113,-.68,-.06],description:'Des herbes couleur de miel séparent deux murs de pierres sèches.'},
 ];
 const positions={
-  vallon:[17,46],tunnel:[-182,106],cimes:[157,-111],lisiere:[78,164],moulin:[172,200],
+  vallon:[17,46],tunnel:[-182,106],cimes:[175,-111],lisiere:[78,164],moulin:[172,200],
   lac:[-233,-81],hameau:[-208,237],chutes:[244,-225],marais:[240,268],veilleurs:[21,-247],
   charbonniers:[-112,145],fougeres:[129,107],bergerie:[113,-185],carrieres:[-263,153],
   saules:[151,284],combe:[-242,-205],hautesHerbes:[255,15],
 };
-const views={lac:[61,8],chutes:[39,39],marais:[-15,-34],cimes:[-19,40],lisiere:[16,16],moulin:[22,19],
+const views={lac:[61,8],chutes:[48,57,.63,.1],marais:[-44,38,-.86,-.18],cimes:[-19,40],lisiere:[16,16],moulin:[22,19],
   bergerie:[1,17],saules:[-12,12],hautesHerbes:[-15,15]};
 function place(site){
-  const [x,z]=positions[site.id], [a,c,yaw,pitch]=site.view, [dx,dz]=views[site.id]??[a-site.x,c-site.z];
-  return {...site,x,z,view:[x+dx,z+dz,yaw,pitch],radius:Math.min(72,site.radius)};
+  const [x,z]=positions[site.id], [a,c,yaw,pitch]=site.view;
+  const [dx,dz,look=yaw,tilt=pitch]=views[site.id]??[a-site.x,c-site.z];
+  return {...site,x,z,view:[x+dx,z+dz,look,tilt],radius:Math.min(72,site.radius)};
 }
 export const hideouts=originalHideouts.map(place);
 export const sites=[...originalSites.filter(site=>Object.hasOwn(positions,site.id)).map(place),...hideouts];
 const siteById=Object.fromEntries(sites.map(site=>[site.id,site]));
 const point=id=>positions[id];
 export const roads=[
-  [[88,62],[109,38],[131,-20],[133,-62],point('cimes'),[170,-140],point('bergerie'),[75,-210],point('veilleurs')],
+  [[88,62],[109,38],[134,-20],[150,-65],point('cimes'),[170,-140],point('bergerie'),[75,-210],point('veilleurs')],
   [[40,-84],[62,-117],[74,-152],[61,-181],point('bergerie')],
   [[-49,65],[-89,83],[-124,105],[-156,110],point('tunnel'),[-215,111],point('carrieres'),[-246,196],point('hameau')],
   [[-89,83],point('charbonniers'),[-136,171],[-168,196],point('hameau'),[-160,267],[-103,267],[-52,246],[55,220],point('lisiere')],

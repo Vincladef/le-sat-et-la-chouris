@@ -49,7 +49,7 @@ export function regionalFlora(collisionOnly=false) {
     const nearbyViews=sites.filter(({view:[x,z]})=>Math.abs(x-ox-sectorSize/2)<sectorSize/2+26
       && Math.abs(z-oz-sectorSize/2)<sectorSize/2+26);
     const protectedSite=(x,z)=>nearbySites.some(site=>{
-      if(site.id==='cimes') return x>site.x-37&&x<site.x+64&&z>site.z-17&&z<site.z+52;
+      if(site.id==='cimes') return x>site.x-43&&x<site.x+73&&z>site.z-24&&z<site.z+60;
       if(site.id==='veilleurs') return Math.hypot(site.x-x,site.z-z)<35||Math.abs(x-site.x)<9&&z>=site.z&&z<site.z+78;
       if(site.id==='lisiere') return Math.hypot(site.x-x,site.z-z)<34||Math.abs(x-(site.x-6))<9&&z>site.z-8&&z<site.z+54;
       const radius={tunnel:45,marais:30,hameau:62,abbaye:53,moulin:35,
@@ -212,4 +212,3 @@ export function reeds() {
   }
   return model.make();
 }
-
