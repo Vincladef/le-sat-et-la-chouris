@@ -96,6 +96,22 @@ try{
   await page.locator('#enter').click();
   await page.locator('#field-compass').waitFor({state:'visible'});
   await page.waitForFunction(()=>playtest.ready());
+  await page.locator('#quickbar .gear-slot.empty').first().waitFor();
+  async function compactHud(){
+    const compass=await page.locator('#field-compass').boundingBox();
+    const clock=await page.locator('#cycle-clock').boundingBox();
+    const vigor=await page.locator('#stamina-meter').boundingBox();
+    assert.ok(compass.y<=10&&compass.height<=45);
+    assert.ok(clock.y>=compass.y+compass.height-2&&clock.height<=28);
+    assert.ok(vigor.height<=3);
+    assert.equal(await page.getByText('Explore la forêt',{exact:true}).count(),0);
+  }
+  await compactHud();
+  await page.screenshot({path:'artifacts/hud-compact.png'});
+  await page.setViewportSize({width:390,height:844});
+  await compactHud();
+  await page.screenshot({path:'artifacts/hud-compact-mobile.png'});
+  await page.setViewportSize({width:1080,height:690});
   await page.evaluate(()=>playtest.coupons());
   await page.getByText('Bon · Turbo',{exact:true}).waitFor();
   assert.equal(await page.locator('#chest-choices .reward-choice').count(),3);

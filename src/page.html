@@ -91,14 +91,14 @@
   <section id="game-hud" hidden aria-label="Informations de l’expédition">
     <div id="field-compass" aria-label="Boussole de traque"><canvas width="640" height="76"></canvas><output hidden></output></div>
     <button id="capture-prompt" type="button" hidden><strong>Attraper la chouris</strong><kbd>Clic gauche</kbd></button>
-    <dl id="holdings-ledger" aria-label="Revenus territoriaux"><div><dt>Patrimoine</dt><dd id="estate-value"></dd></div><div><dt>Toutes les 10 s</dt><dd id="income-value"></dd></div><div><dt>À l’inversion</dt><dd id="dividend-value"></dd></div></dl>
+    <dl id="holdings-ledger" aria-label="Revenus territoriaux"><div class="holdings-icons"><div><dt id="estate-flag" title="Drapeaux contrôlés"><span class="hud-sr-only">Drapeaux contrôlés</span></dt><dd id="estate-value"></dd></div><div><dt id="estate-link" title="Liaisons actives"><span class="hud-sr-only">Liaisons actives</span></dt><dd id="links-value"></dd></div></div><div><dt title="Revenu toutes les 10 secondes">10 s</dt><dd id="income-value"></dd></div><div><dt id="estate-cycle" title="Dividende à l’inversion"><span class="hud-sr-only">Dividende à l’inversion</span></dt><dd id="dividend-value"></dd></div></dl>
     <button id="territory-alert" type="button" hidden><strong>Ton territoire est attaqué</strong><span></span><progress max="1"></progress></button>
     <div id="gold-ledger"><span id="gold-icon" aria-hidden="true"></span><strong id="gold-value">0</strong><span>or</span><span id="gold-gain" aria-hidden="true"></span></div>
     <div id="cycle-clock" data-role="chouris">
       <span id="role-art" aria-hidden="true"></span>
-      <div class="role-copy"><span id="cycle-role">Chouris</span><b id="role-objective">Échappe au Sat</b><small id="current-hunter" hidden></small></div>
-      <div class="role-timer"><strong id="cycle-time" aria-label="Temps avant inversion">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small></div>
-      <button type="button" id="group-score-toggle" aria-controls="group-scores" aria-expanded="false" title="Classement · Tab" hidden>Classement</button>
+      <span id="cycle-role" class="hud-sr-only">Chouris</span>
+      <strong id="cycle-time" aria-label="Temps avant inversion">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small>
+      <button type="button" id="group-score-toggle" aria-controls="group-scores" aria-expanded="false" title="Classement · Tab" aria-label="Classement · Tab" hidden><kbd>Tab</kbd></button>
       <ol id="group-scores" aria-label="Classement des captures" hidden></ol>
     </div>
     <div id="mini-wrap">

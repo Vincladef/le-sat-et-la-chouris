@@ -740,36 +740,62 @@ body.lobby-open #duel-lobby {max-width:none;padding:clamp(16px,2.4vw,27px);borde
 #intro #duel-public-list > div {grid-template-columns:minmax(0,1fr) minmax(80px,max-content) auto}
 #intro #duel-public-list small {white-space:normal}
 
-#game-hud #cycle-clock {
-  top:12px;left:50%;transform:translateX(-50%);display:grid;grid-template-columns:auto minmax(108px,1fr) auto;align-items:center;gap:0 9px;
-  max-width:min(410px,56vw);padding:4px 10px 5px;background:var(--field-scratches),#26392ced;border:1px solid #dfbf898c;border-top:3px solid #87b9bd;
-  box-shadow:0 3px 10px #14271aad;text-align:left;z-index:2
+#game-hud {
+  --hud-outline:0 1px 2px #151c17,1px 0 #151c17,-1px 0 #151c17,0 -1px #151c17,0 2px 6px #101a16;
 }
-#game-hud #cycle-clock[data-role=sat] {border-top-color:#e4a46e;background-color:#3a3127ed}
+.hud-sr-only {position:absolute!important;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#field-compass {
+  top:max(5px,env(safe-area-inset-top));left:50%;width:min(510px,47vw);transform:translateX(-50%);
+  background:radial-gradient(ellipse at center,#17241c96 0%,#17241c5e 45%,transparent 73%);
+}
+#field-compass[data-role=chouris] {background:radial-gradient(ellipse at center,#2d231c94 0%,#241c175e 45%,transparent 73%)}
+#field-compass canvas {height:43px;filter:drop-shadow(0 1px 1px #101914)}
+#field-compass output {position:absolute;top:calc(100% + 28px);left:50%;translate:-50% 0;width:max-content;max-width:85vw;margin:0;padding:2px 4px;background:none;border:0;text-shadow:var(--hud-outline)}
+#game-hud #cycle-clock {
+  top:calc(max(5px,env(safe-area-inset-top)) + 42px);left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:7px;min-width:0;padding:0 3px;color:#fff4d6;
+  background:none;border:0;box-shadow:none;text-shadow:var(--hud-outline);z-index:2;
+}
+#game-hud #cycle-clock.imminent {animation:none;filter:drop-shadow(0 0 7px #f4ba73)}
 #cycle-clock #role-art {margin:0;display:grid;align-items:center}
-#role-art svg {width:42px;height:42px;filter:drop-shadow(0 1px 3px #17231e)}
-#cycle-clock .role-copy>span {letter-spacing:.17em;font-size:11px;color:#d9ebe4}
-#cycle-clock[data-role=sat] .role-copy>span {color:#ffd39e}
-#role-objective {font:650 13px/1.16 Georgia,serif;color:#fff1cd}
-#current-hunter {display:block;color:#dbd4a9;line-height:1.15;font-size:10px;overflow-wrap:anywhere}
-.role-timer {text-align:right}
-#cycle-clock #cycle-time {font:400 27px/.9 Georgia,serif}
-#capture-score {letter-spacing:.03em;text-align:right}
-#group-score-toggle {grid-column:2 / -1;justify-self:end}
-#group-scores {top:100%;left:auto;right:0}
-#field-compass {top:94px;width:min(550px,48vw)}
-#holdings-ledger {top:calc(clamp(23px,5vh,52px) + 52px);margin:0;display:grid;min-width:164px;gap:3px;padding:6px 8px}
-#holdings-ledger div {display:flex;justify-content:space-between;gap:9px}
-#holdings-ledger dt {color:#d6c9a5;font-weight:500}
-#holdings-ledger dd {margin:0;text-align:right}
-.game-started #place {top:calc(clamp(23px,5vh,52px) + 132px)}
-#duel-indicator {top:calc(clamp(23px,5vh,52px) + 152px)}
-#territory-alert {top:calc(clamp(23px,5vh,52px) + 185px);min-width:145px}
-#menu-shortcuts button:not(#mini-in):not(#mini-out) {width:auto;padding-inline:5px}
-#strategic-flag.imminent {border-left-width:4px;color:#fff0bc}
-#equipped-name {height:auto;min-height:16px;margin:6px auto 0;padding:3px 6px;background:#203129cc;border-radius:2px;max-width:min(380px,92vw);text-wrap:balance;color:#f6e6c6}
-#capture-shield {position:absolute;left:50%;bottom:calc(clamp(18px,4vh,42px) + 112px);transform:translateX(-50%);width:max-content;padding:4px 9px;background:#263f3ade;border-bottom:2px solid #9accd3;font-weight:650}
-#territory-payout {position:absolute;left:var(--margin);top:calc(clamp(23px,5vh,52px) + 104px);display:flex;align-items:center;gap:5px;padding:3px 6px;background:#243c2ce8;color:#f9dc94;border-block-end:2px solid #d9b677}
+#role-art svg {width:23px;height:23px;filter:drop-shadow(0 1px 2px #101a16)}
+#cycle-clock #cycle-time {font:600 19px/1 Georgia,serif;font-variant-numeric:tabular-nums}
+#capture-score {margin:0;padding-left:7px;border-left:1px solid #e8d8ae80;letter-spacing:.025em;white-space:nowrap}
+#group-score-toggle {padding:0;border:0}
+#group-score-toggle kbd {font-size:9px}
+#group-scores {top:100%;left:50%;translate:-50% 0}
+#game-hud #gold-ledger {
+  top:clamp(20px,4vh,40px);padding:0;gap:4px;min-width:0;height:25px;border:0;box-shadow:none;
+  background:none;color:#f6e2b6;text-shadow:var(--hud-outline);
+}
+#gold-ledger strong {font-size:20px}
+#holdings-ledger {
+  top:calc(clamp(20px,4vh,40px) + 32px);margin:0;display:grid;justify-items:start;gap:2px;
+  min-width:0;padding:0;border:0;background:none;color:#f4e3ba;text-shadow:var(--hud-outline);
+}
+#holdings-ledger div {display:flex;align-items:center;gap:4px}
+#holdings-ledger .holdings-icons {gap:11px}
+#holdings-ledger dt {display:grid;place-items:center;min-width:15px;min-height:15px;color:#e4d7b6}
+#holdings-ledger svg:not(.illustration) {filter:drop-shadow(0 1px 1px #131c15)}
+#holdings-ledger dd {margin:0}
+#holdings-ledger div:not(.holdings-icons):has(> #income-value) {gap:6px}
+.game-started #place {top:calc(clamp(20px,4vh,40px) + 93px)}
+#duel-indicator {top:calc(clamp(20px,4vh,40px) + 115px);padding:0;background:none;border:0;text-shadow:var(--hud-outline)}
+#territory-alert {top:calc(clamp(20px,4vh,40px) + 136px);min-width:145px}
+#mini-map-panel {width:clamp(96px,10.75vw,147px);border:1px solid #edcd98;box-shadow:0 0 0 2px #14201bb0,0 2px 7px #14211b90}
+#menu-shortcuts button {width:20px;height:21px;padding-inline:4px;background:#1e2b2450;border-color:#d6bd8960;text-shadow:var(--hud-outline)}
+#menu-shortcuts button:not(#mini-in):not(#mini-out) {width:auto}
+#strategic-flag {padding:1px 0;margin:0;border:0;background:none;color:#ffe4a0;text-shadow:var(--hud-outline)}
+#strategic-flag.imminent {color:#fff3c0;text-decoration:underline;text-underline-offset:3px}
+#quickbar .gear-slot {width:clamp(34px,4vw,52px);background:#20312966;border-color:#d0bd8060;border-radius:3px}
+#quickbar .gear-slot.selected {background:#334936b0;border-color:#f0cc81}
+#quickbar .gear-slot.empty {background:none;border-color:#c8b68433}
+#quickbar .gear-slot.empty :is(kbd,.slot-index) {background:none;border:0;opacity:.45;text-shadow:var(--hud-outline)}
+#quickbar .gear-slot .illustration {filter:drop-shadow(0 1px 1px #162018)}
+#stamina-meter {width:48%;min-width:90px;height:3px;margin:0 auto 5px;border:0;background:#172b2499;box-shadow:0 0 0 1px #1b2b22a0}
+#equipped-name {height:auto;min-height:14px;margin:4px auto 0;padding:1px 4px;max-width:min(360px,92vw);text-wrap:balance;color:#f6e6c6;background:none;text-shadow:var(--hud-outline)}
+#capture-shield {position:absolute;left:50%;bottom:calc(clamp(18px,4vh,42px) + 92px);transform:translateX(-50%);width:max-content;color:#d4eeee;text-shadow:var(--hud-outline);font-weight:650}
+#territory-payout {position:absolute;left:var(--margin);top:calc(clamp(20px,4vh,40px) + 115px);display:flex;align-items:center;gap:5px;padding:3px 6px;background:#243c2ce8;color:#f9dc94;border-block-end:2px solid #d9b677}
 #flag-notice {top:auto;bottom:calc(clamp(18px,4vh,42px) + 160px)}
 #capture-event,#inversion-flash {position:absolute;z-index:3;top:35%;left:50%;bottom:auto;transform:translateX(-50%);display:grid;justify-items:center;gap:4px;min-width:0;width:max-content;max-width:90vw;padding:9px 23px 15px;text-align:center;color:#fff0bd;background:var(--field-scratches),#253d32f3;border:1px solid #d5bc8a;border-bottom:4px solid #e4b66f;box-shadow:0 9px 40px #17231c9c}
 #capture-event[data-outcome=lost],#inversion-flash[data-role=chouris] {background-color:#414038f0;border-bottom-color:#a2cad2}
@@ -779,6 +805,7 @@ body.lobby-open #duel-lobby {max-width:none;padding:clamp(16px,2.4vw,27px);borde
 #field-messages {position:absolute;left:var(--margin);bottom:clamp(34px,6vh,60px);display:grid;gap:6px;max-width:min(320px,34vw)}
 #field-messages :is(#field-note,#game-toast) {position:relative;inset:auto;max-width:100%}
 #field-note {align-items:center;border-left:2px solid #d9b680}
+#game-hud:has(#territory-payout:not([hidden])) #duel-indicator {visibility:hidden}
 #atlas-stage .atlas-pin[data-owner=neutral]:not([data-strategic]) {background:#cdc6a9}
 #field-note strong {display:block;margin-bottom:2px;color:#ffe8b1;font:700 14px Georgia,serif}
 #field-note p {line-height:1.35}
@@ -820,18 +847,19 @@ body.lobby-open #duel-lobby {max-width:none;padding:clamp(16px,2.4vw,27px);borde
   #menu-shortcuts kbd {display:none}
 }
 @media(max-width:640px){
-  #game-hud #cycle-clock {max-width:90vw;min-width:0;top:7px;padding:3px 6px;gap:0 5px}
-  #cycle-clock #cycle-time {font-size:22px}
-  #role-art svg {width:34px;height:34px}
-  #field-compass {left:50%;top:75px;width:min(84vw,410px);transform:translateX(-50%)}
-  #game-hud #gold-ledger {top:124px;left:10px}
-  #holdings-ledger {top:169px;left:10px;min-width:120px;padding:4px 5px}
-  #mini-wrap {top:122px;right:10px;max-width:116px}
-  #mini-map-panel {width:104px}
+  #field-compass {left:50%;top:max(4px,env(safe-area-inset-top));width:min(86vw,410px);transform:translateX(-50%)}
+  #field-compass canvas {height:37px}
+  #game-hud #cycle-clock {top:calc(max(4px,env(safe-area-inset-top)) + 37px);gap:5px}
+  #cycle-clock #cycle-time {font-size:17px}
+  #role-art svg {width:20px;height:20px}
+  #game-hud #gold-ledger {top:66px;left:10px}
+  #holdings-ledger {top:93px;left:10px}
+  #mini-wrap {top:66px;right:10px;max-width:110px}
+  #mini-map-panel {width:96px}
   .game-started #place {display:none}
-  #duel-indicator {top:227px;left:10px}
-  #territory-alert {top:253px;left:10px}
-  #territory-payout {top:228px;left:10px}
+  #duel-indicator {top:147px;left:10px}
+  #territory-alert {top:168px;left:10px}
+  #territory-payout {top:151px;left:10px}
   #field-messages {left:10px;bottom:115px;max-width:min(49vw,260px)}
   #control-guide {grid-template-columns:1fr}
   .pointer-diagram {justify-content:start}

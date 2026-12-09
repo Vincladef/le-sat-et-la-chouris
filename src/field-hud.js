@@ -15,7 +15,7 @@ export function renderBar(host,session,{interactive=false}={}) {
     const id=state.bar[i], item=byId[id==='binoculars'&&session.owned('thermal')?'thermal':id];
     const label='Emplacement '+(i+1)+(item?' · '+item.name:' · vide');
     const tag=interactive?'button':'div';
-    cells.push('<'+tag+(interactive?' type="button"':'')+' class="gear-slot'+(item&&state.slot===i?' selected':'')+
+    cells.push('<'+tag+(interactive?' type="button"':'')+' class="gear-slot'+(item?(state.slot===i?' selected':''):' empty')+
       '" data-slot="'+i+'" aria-label="'+label+'" title="'+label+'"'+
       (interactive&&item?' draggable="true"':'')+'>'+
       (i<9?'<kbd>'+(i+1)+'</kbd>':'<span class="slot-index">'+(i+1)+'</span>')+
@@ -52,10 +52,9 @@ export function fieldHud(movement,getSession,actions) {
   const name=document.querySelector('#equipped-name');
   const prompt=document.querySelector('#world-interaction');
   const guide=fieldGuide(document.querySelector('#field-note'));
-  const objectiveTextNode=document.querySelector('#role-objective'), hunterName=document.querySelector('#current-hunter');
   const roleArt=document.querySelector('#role-art'), shield=document.querySelector('#capture-shield');
   const captureEvent=document.querySelector('#capture-event'), payout=document.querySelector('#territory-payout');
-  const estate=document.querySelector('#estate-value'), income=document.querySelector('#income-value'), dividendNode=document.querySelector('#dividend-value');
+  const estate=document.querySelector('#estate-value'), estateLinks=document.querySelector('#links-value'), income=document.querySelector('#income-value'), dividendNode=document.querySelector('#dividend-value');
   const write=(node,text)=>{if(node.textContent!==text) node.textContent=text;};
   let captureEnd=0,payoutEnd=0,nextAdvice=0;
   let majorFlip=null;
@@ -84,7 +83,10 @@ export function fieldHud(movement,getSession,actions) {
   const coarse=matchMedia('(pointer:coarse)').matches;
   let picture=null, cache='', oldTime='', recent=0, flashEnd=0, gainEnd=0, miniTime=-1, goldGain=0;
   let goldFrom=0,goldTo=0,goldAt=0,shownGold=0,spentUntil=0,flashing=-1,flashUntil=0;
-  document.querySelector('#gold-icon').innerHTML=icon('coin',26);
+  document.querySelector('#gold-icon').innerHTML=icon('coin',23);
+  for(const [id,picture] of [['estate-flag','flag'],['estate-link','link'],['estate-cycle','cycle']]){
+    document.getElementById(id).insertAdjacentHTML('beforeend',icon(picture,15));
+  }
   menuGold.firstElementChild.innerHTML=icon('coin',25);
   document.querySelector('#open-controls').addEventListener('click',()=>actions.menu('controls'));
   document.querySelector('#mini-map-panel').addEventListener('click',()=>actions.menu('map'));
@@ -260,11 +262,12 @@ export function fieldHud(movement,getSession,actions) {
       alert.hidden=!attack||now>=attackUntil;
       const count=flags.ownedCount(), links=flags.links();
       const dividend=territorialDividend(count,links,flags.controls(objective?.id));
-      write(estate,count+' drapeau'+(count===1?'':'x')+' · '+links+' liaison'+(links===1?'':'s'));
+      write(estate,String(count));
+      write(estateLinks,String(links));
       const passive=territorialIncome(count,links)/36;
       write(income,'≈ '+passive.toLocaleString('fr-FR',{maximumFractionDigits:1})+' or');
-      write(dividendNode,'jusqu’à +'+formatGold(dividend)+' or');
-      const group=state.group, scoreText='Capt. '+(group?group.scores[group.seat]+' / 3':state.score.join(' — '));
+      write(dividendNode,'≤ '+formatGold(dividend)+' or');
+      const group=state.group, scoreText=group?group.scores[group.seat]+' / 3':state.score.join(' – ');
       if(score.textContent!==scoreText) score.textContent=scoreText;
       groupToggle.hidden=!group;
       if(group&&!groupList.hidden){
@@ -321,12 +324,11 @@ export function fieldHud(movement,getSession,actions) {
       const formatted=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
       if(formatted!==oldTime){time.textContent=formatted;oldTime=formatted;}
       write(role,state.role==='sat'?'Sat':'Chouris');
-      write(objectiveTextNode,hunt.practice?'Explore la forêt':state.role==='sat'?'Trouve et attrape une Chouris':'Échappe au Sat');
-      hunterName.hidden=!group;
-      if(group) write(hunterName,group.hunter===group.seat?'Tu mènes la chasse':'Sat · '+group.names[group.hunter]);
+      const roleLabel=group&&group.hunter!==group.seat?'Sat · '+group.names[group.hunter]:role.textContent;
+      if(clock.title!==roleLabel) clock.title=roleLabel;
       if(roleArt.dataset.role!==state.role){
         roleArt.dataset.role=state.role;
-        roleArt.innerHTML=icon(state.role,50);
+        roleArt.innerHTML=icon(state.role,25);
       }
       for(const clock of [menuClock,chestClock]){
         clock.lastElementChild.textContent=formatted;
@@ -391,7 +393,8 @@ export function fieldHud(movement,getSession,actions) {
       const id=state.bar[state.slot], equipped=byId[id==='binoculars'&&session.owned('thermal')?'thermal':id];
       const wait=equipped?session.cooling(equipped.id):0;
       const instructions=gearHint(equipped,wait,flight,world.preview(),equipped?.placement?world.deployReady():null,zoom);
-      write(name,(equipped?equipped.name+' · ':'')+instructions);
+      name.hidden=!equipped;
+      if(equipped) write(name,equipped.name+' · '+instructions);
       use.hidden=(!coarse&&!!document.pointerLockElement)||!equipped||!active;
       const useLabel=equipped?.throwable?'Lancer':equipped?.id==='sound'?'Programmer':equipped?.id==='jetpack'?'Propulser':'Utiliser';
       if(use.textContent!==useLabel){

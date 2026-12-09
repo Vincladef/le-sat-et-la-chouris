@@ -858,7 +858,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       for(const [id,mark] of disputed) if(mark.end<seconds) disputed.delete(id);
       const mapMarks=[...mapIntel(marks,nearby),...territories,...disputed.values()];
       hud.update(world,zoom,charge?chargePower(now):null,skills,flags,{capture:!!captureTarget(),view,territories,destination,relay:nearRelay(),
-        protection:protectionUntil-seconds,practice:!onlineRound&&!trainingToggle.checked,
+        protection:protectionUntil-seconds,
         sound:marks.some(mark=>mark.sound&&mark.source==='rival'&&mark.end>seconds),
         clues:search.clues(view,marks,seconds,skills.jammed()||skills.opticsBlocked(),!!session.state.group),mapMarks});
       if(menu.panel.open&&menu.tab()==='map'&&now-atlasTime>110){

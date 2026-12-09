@@ -34,7 +34,11 @@ export function fieldCompass(){
       const major=i%9===0, tick=i%3===0;
       ctx.strokeStyle=major?'#dcd1b5':tick?'#c2af8c9a':'#c2af8c53';
       ctx.beginPath();ctx.moveTo(x,29);ctx.lineTo(x,major?21:tick?24:26);ctx.stroke();
-      if(major){ctx.fillStyle='#f2e5c4';ctx.font='700 18px Georgia';ctx.textAlign='center';ctx.fillText(labels[i/9],x,17);}
+      if(major){
+        ctx.font='700 19px Georgia';ctx.textAlign='center';
+        ctx.strokeStyle='#19221c';ctx.lineWidth=2.8;ctx.strokeText(labels[i/9],x,17);
+        ctx.fillStyle='#fff0ce';ctx.fillText(labels[i/9],x,17);ctx.lineWidth=1;
+      }
     }
     for(const clue of clues){
       if(clue.kind==='near'){
