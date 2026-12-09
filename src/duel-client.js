@@ -277,7 +277,7 @@ export function onlineDuel(scene){
         if(!room||message.revision<room.revision) return;
         const {turn,...info}=message;
         Object.assign(room,info);
-        rosterTurn(turn,'clock');updateLobby();
+        rosterTurn(turn,'clock');game?.rosterDuel(room.names);updateLobby();
         break;
       }
       case 'turn':

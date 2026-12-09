@@ -171,6 +171,8 @@ try{
   await page.keyboard.press('Tab');
   await page.locator('#group-scores li').last().waitFor({state:'visible'});
   assert.equal(await page.locator('#group-scores li').count(),3);
+  assert.equal(await page.locator('#group-scores li').filter({hasText:'Sous-Bois'}).count(),1);
+  assert.equal(await page.locator('#group-scores li').filter({hasText:'Fougère'}).count(),1);
   assert.equal(await page.locator('#group-scores li').filter({hasText:'· Sat'}).count(),1);
   await page.screenshot({path:'artifacts/classement-groupe.png'});
   assert.deepEqual(failures,[]);

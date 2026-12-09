@@ -703,6 +703,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       link.href=url;link.download='bilan-duel.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(url),4000);
     },
+    rosterDuel(names){if(session.state.group&&Array.isArray(names)) session.state.group.names=names;},
     turnDuel(turn){
       if(!onlineRound) return;
       protectionUntil=Math.max(0,connectedOpponent.secondsAt(turn.protectedUntil??0));
