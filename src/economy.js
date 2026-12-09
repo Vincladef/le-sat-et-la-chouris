@@ -97,10 +97,10 @@ export function flagIncome(count){
 export const territorialIncome=(count,links)=>flagIncome(count)+connectionIncome(links);
 export const territorialDividend=(count,links,strategic)=>Math.ceil(territorialIncome(count,links)/2)+(strategic?strategicReward:0);
 
-export function settleHoldings(wallet,elapsedMs,count,links,owns,seed){
+export function settleHoldings(wallet,elapsedMs,count,links,owns,seed,turn=null){
   const now=Math.max(0,Math.floor(elapsedMs)), interval=territoryTuning.tickMs;
   const state=wallet.holdings??={last:wallet.cycle*roundMs,tick:wallet.cycle*roundMs+interval,units:0};
-  if(now<=state.last) return [];
+  if(now<state.last||now===state.last&&!turn?.closing) return [];
   const revenue=territorialIncome(count,links), divisor=roundMs*2;
   const receipts=[];
   const pay=(value,bonus,kind)=>{
@@ -111,14 +111,30 @@ export function settleHoldings(wallet,elapsedMs,count,links,owns,seed){
     wallet.revision++;
     receipts.push({kind,value:value+bonus,bonus,count,links});
   };
-  for(let boundary=Math.min(state.tick,(wallet.cycle+1)*roundMs);boundary<=now;
-    boundary=Math.min(state.tick,(wallet.cycle+1)*roundMs)){
+  let deadline=turn?(turn.closing?now:Infinity):(wallet.cycle+1)*roundMs;
+  for(let boundary=Math.min(state.tick,deadline);boundary<=now;
+    boundary=Math.min(state.tick,turn?deadline:(wallet.cycle+1)*roundMs)){
     state.units+=revenue*(boundary-state.last);
     state.last=boundary;
     if(boundary===state.tick) state.tick+=interval;
     const gold=Math.floor(state.units/divisor);
     state.units-=gold*divisor;
     pay(gold,0,'tick');
+    if(turn) {
+      if(boundary!==deadline) continue;
+      deadline=Infinity;
+      if(wallet.cycle>turn.cycle) continue;
+      const duration=Math.max(0,Math.min(roundMs,now-turn.started));
+      const strategic=owns(strategicFlag(seed,turn.cycle).id);
+      state.dividend=(state.dividend??0)+revenue*duration;
+      state.strategic=(state.strategic??0)+(strategic?strategicReward*duration:0);
+      const half=Math.floor(state.dividend/divisor), bonus=Math.floor(state.strategic/roundMs);
+      state.dividend-=half*divisor;
+      state.strategic-=bonus*roundMs;
+      wallet.cycle=turn.cycle+1;
+      pay(half,bonus,'dividend');
+      continue;
+    }
     const cycle=Math.floor(state.last/roundMs);
     if(cycle<=wallet.cycle) continue;
     const bonus=owns(strategicFlag(seed,cycle-1).id)?strategicReward:0;

@@ -53,7 +53,7 @@ export function fieldCompass(){
       const x=Math.max(12,Math.min(w-12,project(raw)));
       const width=Math.min(w*1.65,Math.max(9,clue.width*w/span));
       const half=Math.min(x-5,w-x-5,width/2);
-      const y=clue.className==='sector'||near?42:52;
+      const y=clue.className==='sector'?(near?55:42):near?42:52;
       const ink=fixed?'#fff1c1':clue.className==='pulse'?'#ff8b79':tint;
       const glow=ctx.createLinearGradient(x-half,y,x+half,y);
       glow.addColorStop(0,ink+'00');glow.addColorStop(.47,ink);glow.addColorStop(.53,ink);glow.addColorStop(1,ink+'00');

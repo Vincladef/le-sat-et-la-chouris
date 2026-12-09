@@ -29,8 +29,11 @@ export function huntContact(observer,target,time,previous,jammed=false,shift=0){
 }
 
 export const hasProximity=(contacts,time)=>contacts.some(contact=>contact.kind==='near'&&contact.until>time);
-export const withoutProximityBearing=(contacts,time)=>hasProximity(contacts,time)?
-  contacts.filter(contact=>contact.kind==='near').slice(0,1):contacts;
+export function withoutProximityBearing(contacts,time,group=false){
+  const near=contacts.find(contact=>contact.kind==='near'&&contact.until>time);
+  if(!near) return contacts;
+  return group?[near,...contacts.filter(contact=>contact.kind==='sector')]:[near];
+}
 
 export function radarArea(from,target){
   const cell=huntTuning.radarCell;
@@ -54,9 +57,9 @@ export function tracking(){
     },
     reset(){sectors=[];},
     nearby(time){return hasProximity(sectors.filter(Boolean),time);},
-    clues(observer,marks,time,blocked){
+    clues(observer,marks,time,blocked,group=false){
       const nearby=this.nearby(time);
-      const current=withoutProximityBearing(sectors.filter(Boolean),time).filter(contact=>contact.until>time).map(contact=>({...contact,
+      const current=withoutProximityBearing(sectors.filter(Boolean),time,group).filter(contact=>contact.until>time).map(contact=>({...contact,
         width:Math.min(Math.PI*2,contact.width+Math.max(0,time-contact.at-2.7)*.09),
         alpha:contact.kind==='near'?1:Math.min(1,(contact.until-time)/4),className:contact.kind}));
       const estimated=marks.filter(mark=>mark.end>time&&(isIntel(mark)&&(!nearby||mark.kind!=='inversion-fix')||mark.sound&&mark.source==='rival'&&

@@ -3,7 +3,7 @@ import { sites } from './regions.js';
 import { initialHunter, roundMs } from './duel-rules.js';
 
 const playerStats=()=>({uses:{},lastUses:{},decisions:{},pickups:0,quietSeconds:0,idleSeconds:0,lastDecision:0,lastObservation:0,position:null});
-export const newTelemetry=()=>({players:[playerStats(),playerStats()],captures:[],encounters:0,objectiveEncounters:0,near:false,endedAt:null});
+export const newTelemetry=(size=2)=>({players:Array.from({length:size},playerStats),captures:[],encounters:0,objectiveEncounters:0,near:{},endedAt:null});
 
 export function recordDecision(telemetry,slot,kind,seconds){
   const stats=telemetry.players[slot];
@@ -31,21 +31,24 @@ export function observeDuel(telemetry,slot,poses,seconds){
   if(seconds-stats.lastDecision>18) stats.idleSeconds+=elapsed;
   stats.lastObservation=seconds;
   stats.position=[pose.x,pose.z,pose.yaw];
-  if(!poses.every(Boolean)) return;
-  const distance=Math.hypot(poses[0].x-poses[1].x,poses[0].z-poses[1].z);
-  if(!telemetry.near&&distance<32){
-    telemetry.encounters++;telemetry.near=true;
-    if(sites.some(site=>poses.some(at=>Math.hypot(site.view[0]-at.x,site.view[1]-at.z)<50))) telemetry.objectiveEncounters=(telemetry.objectiveEncounters??0)+1;
-    for(let i=0;i<telemetry.players.length;i++) recordDecision(telemetry,i,'rencontre',seconds);
+  for(const [other,opponent] of poses.entries()){
+    if(other===slot||!opponent) continue;
+    const key=Math.min(slot,other)+'-'+Math.max(slot,other);
+    const distance=Math.hypot(pose.x-opponent.x,pose.z-opponent.z);
+    if(!telemetry.near[key]&&distance<32){
+      telemetry.near[key]=true;
+      telemetry.encounters++;
+      if(sites.some(site=>[pose,opponent].some(at=>Math.hypot(site.view[0]-at.x,site.view[1]-at.z)<50))) telemetry.objectiveEncounters++;
+      for(const player of [slot,other]) recordDecision(telemetry,player,'rencontre',seconds);
+    }else if(distance>55) delete telemetry.near[key];
   }
-  else if(distance>55) telemetry.near=false;
 }
 
-export function recordCapture(telemetry,slot,wallet,seconds){
+export function recordCapture(telemetry,slot,target,wallet,seconds){
   recordDecision(telemetry,slot,'capture',seconds);
   const recent=stats=>Object.entries(stats.lastUses).filter(([,at])=>seconds-at<=30).map(([id])=>id);
-  telemetry.captures.push({slot,seconds,owned:[...wallet.owned],recent:recent(telemetry.players[slot]),
-    opposedBy:recent(telemetry.players[1-slot])});
+  telemetry.captures.push({slot,target,seconds,owned:[...wallet.owned],recent:recent(telemetry.players[slot]),
+    opposedBy:recent(telemetry.players[target])});
 }
 
 export function reportDuel(row,slot,now){
@@ -53,8 +56,8 @@ export function reportDuel(row,slot,now){
   const seconds=Math.max(0,Math.round(((telemetry.endedAt??now)-row.starts)/1000));
   const {income,purchases,choices,fragments}=match.wallets[slot].stats;
   const stats=telemetry.players[slot];
-  return {matchId:row.code,mode:row.mode,smallCoinGold:coinValues.small,seconds,scores:match.scores,initialHunterSeat:initialHunter(row.seed),winner:row.winner,
-    playerSeat:slot,encounters:telemetry.encounters,objectiveEncounters:telemetry.objectiveEncounters??0,cycles:Math.floor(seconds*1000/roundMs),
+  return {matchId:row.code,mode:row.mode,smallCoinGold:coinValues.small,seconds,scores:match.scores,initialHunterSeat:match.initialHunter??initialHunter(row.seed),winner:row.winner,
+    playerSeat:slot,encounters:telemetry.encounters,objectiveEncounters:telemetry.objectiveEncounters??0,cycles:match.turn?.cycle??Math.floor(seconds*1000/roundMs),
     income,perMinute:Object.fromEntries(Object.entries(income).map(([source,gold])=>[source,seconds?Math.round(gold*6000/seconds)/100:0])),
     firstPurchaseSeconds:Object.values(purchases)[0]?.seconds??null,
     purchases,choices,fragments,uses:stats.uses,decisions:stats.decisions??{},pickups:stats.pickups??0,

@@ -3,6 +3,9 @@ import { readFile,writeFile,mkdir } from 'node:fs/promises';
 import { spawn,execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { WebSocket } from 'ws';
+import { duelVersion, respawnPoint } from '../src/duel-rules.js';
+import { regionalHeight } from '../src/regions.js';
 
 const gameFile=new URL('../src/game.js',import.meta.url);
 const source=await readFile(gameFile,'utf8');
@@ -10,6 +13,7 @@ const anchor='  return {\n    startDuel(room,slot,own){';
 assert.ok(source.includes(anchor));
 const fixture=`
     globalThis.playtest={
+      remotePlayers:()=>connectedOpponent.allPositions().map(at=>at.slot),
       fill(){
         session.credit(6000);
         for(const id of ['turbo','glider','binoculars','radar','sound','smoke','watch']) {
@@ -66,6 +70,7 @@ try{
 
 const server=spawn(process.execPath,['dev.mjs'],{env:{...process.env,PORT:'4178'},stdio:'inherit'});
 let browser;
+const peers=[];
 try{
   const url='http://127.0.0.1:4178';
   for(let i=0;i<60;i++){
@@ -125,9 +130,46 @@ try{
   await release.click();
   await page.locator('#atlas').waitFor({state:'hidden'});
   await page.getByText('Préparation du décollage',{exact:true}).waitFor({state:'visible'});
+  await page.reload();
+  await page.locator('#duel-mode').selectOption('group');
+  await page.locator('#duel-size').selectOption('3');
+  await page.locator('#duel-nickname').fill('Hôte');
+  await page.locator('#duel-create-form button[type=submit]').click();
+  await page.locator('#duel-seats li').first().waitFor({state:'visible'});
+  const code=new URL(page.url()).searchParams.get('room');
+  async function guest(name){
+    const peer=new WebSocket('ws://127.0.0.1:4178/api/duel',{origin:url});
+    peers.push(peer);
+    return new Promise((resolve,reject)=>{
+      peer.on('error',reject);
+      peer.on('open',()=>peer.send(JSON.stringify({type:'hello',version:duelVersion,action:'join',code,nickname:name})));
+      peer.on('message',buffer=>{
+        const packet=JSON.parse(buffer);
+        if(packet.type==='error') reject(Error(packet.code));
+        if(packet.type==='ready') resolve({peer,slot:packet.slot});
+      });
+    });
+  }
+  const guests=[await guest('Sous-Bois'),await guest('Fougère')];
+  for(const {peer} of guests) peer.send(JSON.stringify({type:'lobby-ready',value:true}));
+  await page.locator('#duel-seats li').filter({hasText:'Fougère · Prêt'}).waitFor();
+  await page.screenshot({path:'artifacts/salon-groupe.png'});
+  await page.locator('#duel-ready').click();
+  await page.locator('#group-score-toggle').waitFor({state:'visible',timeout:45000});
+  for(const {slot,peer} of guests){
+    const at=respawnPoint(slot,0,3);
+    peer.send(JSON.stringify({type:'pose',pose:[at.x,regionalHeight(at.x,at.z),at.z,at.yaw,0,8]}));
+  }
+  await page.waitForFunction(()=>playtest.remotePlayers().length===2);
+  await page.keyboard.press('Tab');
+  await page.locator('#group-scores li').last().waitFor({state:'visible'});
+  assert.equal(await page.locator('#group-scores li').count(),3);
+  assert.equal(await page.locator('#group-scores li').filter({hasText:'· Sat'}).count(),1);
+  await page.screenshot({path:'artifacts/classement-groupe.png'});
   assert.deepEqual(failures,[]);
   console.log('OK · cinq cases, numéros fixes, extrémités, ordre, visibilité et vol depuis la carte');
 }finally{
+  for(const peer of peers) peer.terminate();
   await browser?.close();
   server.kill();
 }

@@ -29,6 +29,13 @@ export function fieldHud(movement,getSession,actions) {
   const node=document.querySelector('#game-hud');
   const role=document.querySelector('#cycle-role'), score=document.querySelector('#capture-score');
   const clock=document.querySelector('#cycle-clock');
+  const groupToggle=document.querySelector('#group-score-toggle'), groupList=document.querySelector('#group-scores');
+  let groupCache='';
+  function toggleScores(open=groupList.hidden){
+    groupList.hidden=!open;
+    groupToggle.setAttribute('aria-expanded',String(open));
+  }
+  groupToggle.addEventListener('click',()=>toggleScores());
   const time=document.querySelector('#cycle-time');
   const strategic=document.querySelector('#strategic-flag');
   const ledger=document.querySelector('#gold-value');
@@ -162,6 +169,7 @@ export function fieldHud(movement,getSession,actions) {
   }
 
   return {
+    toggleScores,
     cycleMiniZoom(){setOverview((overview+1)%levels.length);},
     adjustMiniZoom(delta){setOverview(overview+delta);},
     setMap(value){picture=value;},
@@ -210,6 +218,7 @@ export function fieldHud(movement,getSession,actions) {
       flash.innerHTML=icon('cycle',32)+'<span>Inversion</span><strong>'+value+'</strong>';
     },
     reset(){
+      toggleScores(false);groupCache='';groupToggle.hidden=true;
       tutorialDone=false;cache='';
       recent=flashEnd=gainEnd=0;
       spentUntil=flashUntil=flagNoticeUntil=0;
@@ -244,8 +253,22 @@ export function fieldHud(movement,getSession,actions) {
       const dividend=territorialDividend(count,links,flags.controls(objective?.id));
       const economy=count+' terr. · '+links+' liaisons · Inversion +'+dividend+' or';
       if(holdings.textContent!==economy) holdings.textContent=economy;
-      const scoreText=state.score.join(' — ');
+      const group=state.group, scoreText=group?'Toi · '+group.scores[group.seat]+' / 3':state.score.join(' — ');
       if(score.textContent!==scoreText) score.textContent=scoreText;
+      groupToggle.hidden=!group;
+      if(group&&!groupList.hidden){
+        const signature=JSON.stringify(group);
+        if(signature!==groupCache){
+          groupCache=signature;
+          groupList.replaceChildren(...group.scores.map((value,index)=>({value,index})).sort((a,b)=>b.value-a.value)
+            .map(({value,index})=>{
+              const row=document.createElement('li'), points=document.createElement('b');
+              row.textContent=group.names[index]+(index===group.seat?' · toi':'')+(index===group.hunter?' · Sat':'');
+              points.textContent=value;row.append(points);
+              return row;
+            }));
+        }
+      }
       if(score.dataset.point&&now>=scoredUntil) delete score.dataset.point;
       const flag=flags.progress();
       flagProgress.hidden=!flag||!active;
@@ -362,4 +385,3 @@ export function fieldHud(movement,getSession,actions) {
     },
   };
 }
-

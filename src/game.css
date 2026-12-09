@@ -621,8 +621,12 @@ body[data-low-light] #power-veil[data-mode=flash] {opacity:.18}
 @media (prefers-reduced-motion:reduce){.power-purchased,.path-unlocked::before{animation:none}}
 
 
-#duel-mode {min-height:32px;background:#efe1bf;color:#394838;border:1px solid #aa9569;padding:4px 8px;font:inherit}
+#duel-mode,#duel-size {min-height:32px;background:#efe1bf;color:#394838;border:1px solid #aa9569;padding:4px 8px;font:inherit}
 #duel-rules {font-size:12px;margin:0 0 8px;color:#625b42}
+#group-score-toggle {pointer-events:auto;font:650 10px/1.1 system-ui,sans-serif;color:#f2dec0;background:none;border:0;border-bottom:1px dotted #e8ce9e80;padding:2px 0}
+#group-scores {position:absolute;top:100%;left:0;min-width:190px;margin:6px 0 0;padding:7px;list-style:none;background:#203129ed;border:1px solid #e8ce9e80;color:#f3e5c4;font:650 11px/1.45 system-ui,sans-serif;box-shadow:2px 3px #14231aa0}
+#group-scores li {display:flex;justify-content:space-between;gap:12px;padding:3px 4px;overflow-wrap:anywhere}
+#group-scores li+li {border-top:1px solid #e8ce9e38}
 #capture-score {display:block;margin-top:3px;font-size:10px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:.12em;color:#e9dfba}
 #menu-fragments {margin-left:auto;align-self:center;white-space:nowrap;font-size:11px;color:#695224;background:#e8d8ae;padding:4px 6px;border:1px solid #bba67b}
 #menu-fragments:not([hidden]) + #menu-gold {margin-left:5px}

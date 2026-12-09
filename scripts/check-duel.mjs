@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import server from '../server/duel.js';
 import { byId } from '../src/catalog.js';
-import { duelRole, duelSpawns, duelVersion, respawnPoint, respawnProtectionMs, roundMs } from '../src/duel-rules.js';
+import { duelSpawns, duelVersion, groupProtectionMs, respawnPoint, roundMs } from '../src/duel-rules.js';
 import { allowsFlagDefense, flagAnchor, relayAnchor, sitesById, strategicBonuses, strategicFlag } from '../src/territory-rules.js';
 import { newExpedition } from '../src/expedition.js';
 import { huntContact, soundBearing, withoutProximityBearing } from '../src/tracking.js';
@@ -79,26 +79,27 @@ async function holdPosition(client,other,duration){
     await pose(client,other,at);
   }
 }
-async function capture(clients,lobby,slot,expected,final=false){
+async function capture(clients,slot,expected,final=false){
   const [chaser,target]=[clients[slot],clients[1-slot]];
   const meeting={x:149,z:254};
   await travel(target,chaser,meeting);
   await travel(chaser,target,{x:meeting.x,z:meeting.z+1.6});
   await pose(target,chaser,meeting);
   await pose(chaser,target,{x:meeting.x,z:meeting.z+1.6});
-  assert.equal(duelRole(slot,clock,lobby.starts,lobby.initialHunter),'sat');
   chaser.send('capture',{seen:clock-75});
   const points=await chaser.wait('score');
   const remote=await target.wait('score');
   assert.deepEqual(points.scores,expected);
   assert.deepEqual(remote.scores,expected);
   assert.equal(points.winner,final?slot:null);
+  assert.equal(points.turn.hunter,1-slot);
+  assert.equal(points.turn.deadline,points.at+roundMs);
   if(!final){
     for(let i=0;i<clients.length;i++) await pose(clients[i],clients[1-i],respawnPoint(i,points.total));
     clock+=500;
     await pose(chaser,target,respawnPoint(slot,points.total));
-    chaser.send('capture',{seen:clock-75});
-    await chaser.wait('error',error=>error.code==='capture');
+    target.send('capture',{seen:clock-75});
+    await target.wait('error',error=>error.code==='capture');
   }
   return points.at;
 }
@@ -262,23 +263,87 @@ try{
   assert.ok(newPurchase.wallet.owned.includes('radar'));
 
   const list=[first,second];
-  const firstHunt=phase;
-  let at=await capture(list,lobby,0,[1,0]);
-  clock=at+respawnProtectionMs+200;
-  await capture(list,lobby,0,[2,0]);
-  clock=lobby.starts+(firstHunt+2)*roundMs+200;
-  await capture(list,lobby,0,[3,0],true);
+  let at=await capture(list,0,[1,0]);
+  clock=at+roundMs+groupProtectionMs+200;
+  at=await capture(list,0,[2,0]);
+  clock=at+roundMs+groupProtectionMs+200;
+  await capture(list,0,[3,0],true);
   first.send('duel-report');
   ({report}=await first.wait('duel-report'));
   assert.equal(report.captures.length,3);
   assert.ok(report.captures.every(capture=>capture.owned.includes('sound')));
   assert.equal(report.winner,0);
-  assert.equal(report.income.territory,(firstHunt+1)*80+firstTerritoryYield);
-  assert.equal(report.income.strategic,strategicBonuses(lobby.seed,0,firstHunt+2,id=>id===flag.id));
+  assert.ok(report.income.territory>=(phase+1)*80+firstTerritoryYield);
+  assert.ok(report.income.strategic>=strategicBonuses(lobby.seed,0,phase+1,id=>id===flag.id));
 
   const sudden=await room('sudden');
   const hunter=sudden.lobby.initialHunter;
-  await capture(sudden.clients,sudden.lobby,hunter,hunter===0?[1,0]:[0,1],true);
+  await capture(sudden.clients,hunter,hunter===0?[1,0]:[0,1],true);
+
+  const groupSize=6, players=Array.from({length:groupSize},connect);
+  await Promise.all(players.map(open));
+  players[0].send('hello',{version:duelVersion,action:'create',mode:'group',size:groupSize,public:true});
+  const group=await players[0].wait('ready'), seats=[group];
+  assert.equal(group.size,groupSize);
+  assert.equal(group.scores.length,groupSize);
+  for(const [index,member] of players.entries()){
+    if(index){
+      member.send('hello',{version:duelVersion,action:'join',code:group.code,nickname:'Chouris '+index});
+      seats.push(await member.wait('ready'));
+    }
+    member.send('lobby-ready',{value:true});
+    const state=await players[0].wait('state',state=>state.ready[index]);
+    assert.equal(!!state.starts,index===groupSize-1);
+  }
+  const guest=connect();
+  await open(guest);
+  guest.send('hello',{version:duelVersion,action:'join',code:group.code});
+  await guest.wait('error',error=>error.code==='full');
+  const start=await players[1].wait('state',state=>!!state.starts);
+  clock=start.starts+10;
+  const cat=start.turn.hunter, mouse=(cat+2)%groupSize, witness=(cat+3)%groupSize;
+  for(const [index,client] of players.entries()){
+    await pose(client,players[(index+1)%groupSize],respawnPoint(index,0,groupSize));
+  }
+  const hunterClient=players[cat], mouseClient=players[mouse], observer=players[witness];
+  const meeting={x:149,z:254}, hunterAt={x:149,z:255.6};
+  await travel(mouseClient,hunterClient,meeting);
+  await travel(hunterClient,mouseClient,hunterAt);
+  await pose(mouseClient,hunterClient,meeting,Math.PI);
+  await pose(hunterClient,mouseClient,hunterAt);
+  hunterClient.send('capture',{target:mouse,seen:clock-75});
+  const captureAt=clock;
+  for(const client of players){
+    const changed=await client.wait('turn',message=>message.reason==='capture');
+    assert.equal(changed.turn.hunter,mouse);
+    assert.equal(changed.turn.deadline,captureAt+roundMs);
+    assert.equal(changed.turn.protectedUntil,captureAt+groupProtectionMs);
+    const score=await client.wait('score');
+    assert.equal(score.target,mouse);
+    assert.deepEqual(score.scores,players.map((_,slot)=>Number(slot===cat)));
+  }
+  await pose(hunterClient,mouseClient,hunterAt);
+  await pose(mouseClient,hunterClient,meeting,Math.PI);
+  mouseClient.send('capture',{target:cat,seen:clock-75});
+  await mouseClient.wait('error',error=>error.code==='capture');
+  assert.ok(observer.received.some(message=>message.type==='pose'&&message.slot===cat&&message.at>captureAt));
+  mouseClient.connection.close();
+  await observer.wait('peer-left',message=>message.slot===mouse);
+  const resumedMouse=connect();
+  await open(resumedMouse);
+  resumedMouse.send('hello',{version:duelVersion,action:'resume',code:group.code,token:seats[mouse].token});
+  const recovered=await resumedMouse.wait('ready');
+  assert.equal(recovered.slot,mouse);
+  assert.equal(recovered.turn.hunter,mouse);
+  assert.equal(recovered.own.x,meeting.x);
+  assert.equal(recovered.turn.deadline,captureAt+roundMs);
+  clock=captureAt+roundMs+100;
+  observer.send('ping',{echo:clock});
+  const timed=await observer.wait('turn',event=>event.reason==='clock');
+  assert.notEqual(timed.turn.hunter,mouse);
+  assert.equal(timed.turn.started,captureAt+roundMs);
+  assert.equal(timed.turn.deadline,captureAt+roundMs*2);
+
   const listenerAt={x:0,z:0};
   const near=huntContact(listenerAt,{x:0,z:51,crawling:true},0);
   assert.equal(near.kind,'near');

@@ -50,9 +50,15 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   const opponent=()=>onlineRound?connectedOpponent:(trainingToggle.checked?training:null);
   const rival={
     isOnline:()=>onlineRound,
-    capture:()=>connectedOpponent?.capture(),
+    capture:target=>connectedOpponent?.capture(target),
     warp:reason=>{if(onlineRound) connectedOpponent.warp(reason);},
-    position:()=>flights.get(1-seat)?.status==='flying'?null:opponent()?.position()??null,
+    positions(){
+      if(!onlineRound) return [opponent()?.position()].filter(Boolean);
+      const here=movement.location();
+      return connectedOpponent.positions().filter(at=>flights.get(at.slot)?.status!=='flying')
+        .sort((a,b)=>Math.hypot(a.x-here.x,a.z-here.z)-Math.hypot(b.x-here.x,b.z-here.z));
+    },
+    position(){return this.positions()[0]??null;},
     snares:()=>opponent()?.snares?.()??[],
     illusions:()=>opponent()?.illusions?.()??[],
     jammerUntil:()=>opponent()?.jammerUntil?.()??0,
@@ -79,7 +85,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     manage(id,mode,delay){if(onlineRound) connectedOpponent.manageNetwork(id,mode,delay);},
     illusions(kind,props){if(onlineRound) connectedOpponent.illusion(kind,props);},
     inspectIllusion(prop){if(onlineRound&&prop.remote) connectedOpponent.inspectIllusion(prop);},
-    position:rival.position,hit:rival.hit,jammed:()=>skills.jammed(),decoys:()=>rival.illusions(),
+    positions:()=>rival.positions(),hostile:other=>!onlineRound||connectedOpponent.hostile(other),hit:rival.hit,jammed:()=>skills.jammed(),decoys:()=>rival.illusions(),
     signal(signal){
       if(onlineRound) connectedOpponent.report(signal);
       else rival.considers(signal,session.state.seconds);
@@ -379,9 +385,10 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   }
 
   function capture(){
-    if(!canCapture()) return false;
+    const target=captureTarget();
+    if(!target) return false;
     cancelUse();
-    if(onlineRound) connectedOpponent.capture();
+    if(onlineRound) connectedOpponent.capture(target.slot);
     else session.soloPoint(true);
     return true;
   }
@@ -405,15 +412,18 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     return check.visible?clamp((range-distance)/40,0,1)*clamp(.65+target.speed/20,0,1):0;
   }
 
-  function canCapture(){
-    const enemy=rival.position();
-    if(!canUse()||movement.observer()||!enemy||session.state.role!=='sat'||session.state.seconds<protectionUntil||
-      onlineRound&&!connectedOpponent.canCapture()) return false;
-    const target={...enemy,y:enemy.y+(enemy.air??0)};
-    const chest={...target,y:target.y+(target.crawling?.43:target.crouching?.76:1.13)};
-    if(!movement.project(chest)||!movement.sight(chest,false,target.crawling||target.crouching)) return false;
-    return captureCheck(movement.location(),target,regionalHeight,(from,to)=>
-      movement.clearTo(to.x,to.y,to.z,from)&&!world.smokeBetween(from,to));
+  function captureTarget(){
+    if(!canUse()||movement.observer()||session.state.role!=='sat'||session.state.seconds<protectionUntil) return null;
+    const fromPlayer=movement.location();
+    for(const enemy of rival.positions()){
+      if(onlineRound&&!connectedOpponent.canCapture(enemy.slot)) continue;
+      const target={...enemy,y:enemy.y+(enemy.air??0)};
+      if(!captureCheck(fromPlayer,target,regionalHeight,(from,to)=>
+        movement.clearTo(to.x,to.y,to.z,from)&&!world.smokeBetween(from,to))) continue;
+      const chest={...target,y:target.y+(target.crawling?.43:target.crouching?.76:1.13)};
+      if(movement.project(chest)&&movement.sight(chest,false,target.crawling||target.crouching)) return enemy;
+    }
+    return null;
   }
 
   function primary(source){
@@ -552,14 +562,15 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           if(entry.value){if(entry.kind==='dividend') hud.territoryIncome(entry.value,entry.count,entry.bonus);hud.award(entry.value);audio.play('bag',entry.kind==='tick'?.25:.68);}
           break;
         case 'point':
-          hud.note(entry.won?'Capture marquée · reprise protégée':'Point adverse · reprise protégée','net');
+          hud.note(entry.won?'Capture marquée · reprise protégée':session.state.group?'Tu deviens le Sat · reprise protégée':'Point adverse · reprise protégée','net');
           hud.captureFeedback(entry.won);
           audio.play(entry.won?'tag':'hunted',.65);
           if(!onlineRound){protectionUntil=session.state.seconds+respawnProtectionMs/1000;moveAfterCapture(0,session.state.score[0]+session.state.score[1],entry.won?0:1);}
           break;
         case 'inversion':
           skills.inversion();
-          hud.flip(entry.role==='sat'?'Sat':'Chouris');
+          const group=session.state.group;
+          hud.flip(group&&entry.role!=='sat'?group.names[group.hunter]+' devient le Sat':entry.role==='sat'?'Sat':'Chouris');
           audio.play(entry.role==='sat'?'hunt':'hunted');
           break;
         case 'finish':
@@ -567,9 +578,13 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           if(menu.panel.open) menu.panel.close();
           if(context.open) context.close();
           if(menu.chest.open){world.closeChest();menu.chest.close();}
-          document.querySelector('#expedition-end-title').textContent=entry.won?'Capture réussie':'Le sat t’a attrapé';
+          const group=session.state.group;
+          document.querySelector('#expedition-end-title').textContent=group?
+            (entry.won?'Tu remportes la chasse':group.names[group.winner]+' remporte la chasse'):
+            (entry.won?'Capture réussie':'Le sat t’a attrapé');
           document.querySelector('#expedition-restart').textContent='Retour au lobby';
-          document.querySelector('#expedition-end-note').textContent='Score final · '+session.state.score.join(' — ')+' · '+modes[session.state.mode].label;
+          const scores=group?group.names.map((name,index)=>name+' '+group.scores[index]).join(' · '):session.state.score.join(' — ');
+          document.querySelector('#expedition-end-note').textContent='Score final · '+scores+' · '+modes[session.state.mode].label;
           document.querySelector('#duel-export').hidden=!onlineRound;
           if(!end.open) end.showModal();
           break;
@@ -591,6 +606,10 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       return;
     }
     if(!movement.isActive()||menu.panel.open) return;
+    if(event.code==='Tab'&&session.state.group){
+      event.preventDefault();hud.toggleScores();
+      return;
+    }
     if(/^(Digit|Numpad)[1-9]$/.test(event.code)){
       event.preventDefault();
       select(Number(event.code.slice(-1))-1);
@@ -634,12 +653,14 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       cancelUse();movement.pause(false);training?.reset();trainingToggle.checked=false;
       if(menu.panel.open) menu.panel.close();
       if(menu.chest.open) menu.chest.close();
-      session=newExpedition(room.seed,slot===room.initialHunter?'sat':'chouris',room.mode);
-      session.score([room.scores[slot],room.scores[1-slot]],null);
-      protectionUntil=room.respawnAt?Math.max(0,connectedOpponent.secondsAt(room.respawnAt+respawnProtectionMs)):0;
+      session=newExpedition(room.seed,slot===(room.turn?.hunter??room.initialHunter)?'sat':'chouris',room.mode);
+      session.state.cycle=room.turn?.cycle??0;
+      session.state.group=room.mode==='group'?{names:room.names,scores:room.scores,hunter:room.turn?.hunter??room.initialHunter,winner:room.winner,seat:slot}:null;
+      session.score([room.scores[slot],...room.scores.filter((_,index)=>index!==slot)],null);
+      protectionUntil=Math.max(0,connectedOpponent.secondsAt(room.turn?.protectedUntil??0));
       startTime=null;practicePausedAt=null;lastSound=-1;atlasTime=0;
       unzoom();menu.reset();hud.reset();skills.reset();flags.reset();search.reset();wasNear=false;soundStamps.clear();destination=null;world.reset(room.seed);
-      const spawn=respawnPoint(slot,room.scores[0]+room.scores[1]);
+      const spawn=respawnPoint(slot,room.mode==='group'?0:room.scores.reduce((a,b)=>a+b,0),room.size);
       const point=own??spawn;
       prepare(point.x,point.z,point.yaw);
       movement.tune({noReset:true});
@@ -680,17 +701,30 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       link.href=url;link.download='bilan-duel.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(url),4000);
     },
+    turnDuel(turn){
+      if(!onlineRound) return;
+      protectionUntil=Math.max(0,connectedOpponent.secondsAt(turn.protectedUntil??0));
+      search.reset();wasNear=false;
+      skills.clearRoleIntel();world.clearContactIntel();soundStamps.clear();
+      if(session.state.group) session.state.group.hunter=turn.hunter;
+    },
     scoreDuel(message,slot){
       if(!onlineRound) return;
-      flights.clear();search.reset();wasNear=false;
+      const group=session.state.group;
+      if(!group) flights.clear();
+      search.reset();wasNear=false;
       const {scores,winner}=message;
-      session.score([scores[slot],scores[1-slot]],null);
+      if(group){group.scores=scores;group.winner=winner;}
+      session.score([scores[slot],...scores.filter((_,index)=>index!==slot)],null);
       if(winner!==null){
         hud.captureFeedback(winner===slot);audio.play(winner===slot?'tag':'hunted',.65);
         session.finish(winner===slot);drain();return;
       }
-      protectionUntil=Math.max(0,connectedOpponent.secondsAt((message.at??message.respawnAt)+respawnProtectionMs));
-      moveAfterCapture(slot,message.total??scores[0]+scores[1],message.slot);
+      protectionUntil=Math.max(0,connectedOpponent.secondsAt(message.turn?.protectedUntil??0));
+      if(group){
+        if(message.slot===slot||message.target===slot) session.event('point',{won:message.slot===slot});
+        else if(message.target!==undefined) hud.note(group.names[message.target]+' devient le Sat','cycle');
+      }else moveAfterCapture(slot,message.total??scores[0]+scores[1],message.slot);
       drain();
     },
     finishDuel(won){if(onlineRound){session.finish(won);drain();}},
@@ -714,7 +748,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       for(const flight of list) flights.set(flight.slot,flight);
     },
     spotlight,
-    isOpponentFlying:()=>flights.get(1-seat)?.status==='flying',
+    isOpponentFlying:slot=>flights.get(slot)?.status==='flying',
     denyTravel(){feedback('Relais indisponible · vérifie la chaîne et les environs','cycle');},
     receiveTravel(flight,slot){
       const own=flight.slot===slot;
@@ -746,7 +780,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       prepare(point.x,point.z,current.yaw);
       movement.visit(point.x,point.z,current.yaw,current.pitch);
     },
-    remoteManagement(id,mode,own){if(own){if(mode==='remove') world.markSpent(id.slice(2));}else world.remoteManage(id,mode);},
+    remoteManagement(id,mode,own,ready){world.remoteManage(own?id.slice(2):id,mode,ready);},
     remoteIllusions(list){world.remoteIllusions(list);},
     illusionInspected(...args){world.illusionInspected(...args);},
     receiveFlagCapture(data={}){return flags.receive(data,session.state.seconds);},
@@ -763,7 +797,9 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
           setTimeout(()=>hud.setMap(map.texture()),140);
         }
       }
-      if(startTime!==null) session.tick(onlineRound?Math.max(0,connectedOpponent.seconds()):((practicePausedAt??now)-startTime)/1000);
+      const turn=onlineRound?connectedOpponent.turn():null;
+      if(startTime!==null) session.tick(onlineRound?Math.max(0,connectedOpponent.seconds()):((practicePausedAt??now)-startTime)/1000,
+        turn?{cycle:turn.cycle,remaining:(turn.deadline-connectedOpponent.serverTime())/1000,role:connectedOpponent.role()}:null);
       if(zoom&&skills.opticsBlocked()) unzoom();
       const turbo=session.activeEffect('turbo');
       movement.tune({capacity:100,recovery:1,jump:1,turbo,speed:Math.min(skills.speed(),world.hostileSmoke(movement.location())?byId.smoke.slow:1),sprintBlocked:skills.sprintBlocked(),airBlocked:skills.airBlocked(),steady:opticsId==='thermal',
@@ -816,8 +852,8 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       const marks=skills.signals(), territories=flags.signals();
       for(const [id,mark] of disputed) if(mark.end<seconds) disputed.delete(id);
       const mapMarks=[...mapIntel(marks,nearby),...territories,...disputed.values()];
-      hud.update(world,zoom,charge?chargePower(now):null,skills,flags,{capture:canCapture(),view,territories,destination,relay:nearRelay(),
-        clues:search.clues(view,marks,seconds,skills.jammed()||skills.opticsBlocked()),mapMarks});
+      hud.update(world,zoom,charge?chargePower(now):null,skills,flags,{capture:!!captureTarget(),view,territories,destination,relay:nearRelay(),
+        clues:search.clues(view,marks,seconds,skills.jammed()||skills.opticsBlocked(),!!session.state.group),mapMarks});
       if(menu.panel.open&&menu.tab()==='map'&&now-atlasTime>110){
         map.signals(mapMarks,seconds);
         atlasTime=now;
@@ -825,4 +861,3 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     },
   };
 }
-

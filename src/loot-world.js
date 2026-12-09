@@ -111,7 +111,9 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
     if(highlight&&(!continuous||!pulses.some(mark=>mark.memory&&mark.kind===kind&&now-mark.start<4))){
       pulses.push({...signal,continuous:false,memory:true,end:now+byId.hearing.memory});
     }
-    const previous=continuous&&pulses.find(mark=>mark.continuous&&mark.source==='rival'&&mark.kind===kind);
+    const previous=continuous&&pulses.find(mark=>mark.continuous&&mark.source==='rival'&&mark.kind===kind&&
+      (precision==='bearing'&&mark.precision==='bearing'?Math.abs(Math.atan2(Math.sin(signal.bearing-mark.bearing),Math.cos(signal.bearing-mark.bearing)))<.34:
+        Number.isFinite(mark.x)&&Number.isFinite(signal.x)&&distance(mark,signal)<20));
     if(previous) Object.assign(previous,signal,{uncertainty});
     else pulses.push(signal);
     actors.heard?.(perception);
@@ -149,7 +151,7 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
       trace.rotation.z=-(at.yaw??at.angle??0);
     }
     group.add(trace);
-    marks.push({trace,x:at.x,y:at.y,z:at.z,start:now,lifetime,source,kind,yaw:at.yaw??at.angle??null});
+    marks.push({trace,x:at.x,y:at.y,z:at.z,start:now,lifetime,source,kind,slot:at.slot,yaw:at.yaw??at.angle??null});
   }
 
   function collect(entity,time) {
@@ -412,12 +414,12 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
     if(prop.curtain) prop.curtain.visible=enabled(prop,now);
     if(prop.beacon) prop.beacon.position.y=prop.y+byId.tower.height+Math.sin(now*1.9)*.8;
     if(prop.remote||!enabled(prop,now)) return;
-    const enemy=actors.position();
     if(actors.jammed()&&prop.type==='watch') return;
-    const real=enemy&&!enemy.hidden&&(prop.type!=='watch'||!enemy.crawling)&&distance(prop,enemy)<=prop.radius?enemy:null;
-    const contacts=[real,...actors.decoys().filter(at=>distance(prop,at)<=prop.radius)].filter(Boolean);
+    const real=actors.positions().filter(enemy=>!enemy.hidden&&(prop.type!=='watch'||!enemy.crawling)&&
+      distance(prop,enemy)<=prop.radius&&enemy.y-prop.y<=(byId[prop.item].height??(prop.type==='watch'?Infinity:9))&&enemy.y>=prop.y-12);
+    const contacts=[...real,...actors.decoys().filter(at=>distance(prop,at)<=prop.radius)];
     const target=contacts.sort((a,b)=>distance(prop,a)-distance(prop,b))[0];
-    const within=enemy&&distance(prop,enemy)<prop.radius;
+    const within=real.length>0;
     if(prop.type==='tower') return;
     if(prop.type==='antiAir'||prop.type==='dome'){
       if(within&&now-prop.last>.26){prop.last=now;actors.hit(prop.type,prop,now);}
@@ -448,12 +450,12 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
         }
       }
     }else if(prop.type==='slow'){
-      if(enemy&&distance(prop,enemy)<prop.radius&&now-prop.last>.26){
+      if(within&&now-prop.last>.26){
         prop.last=now;actors.hit('slow',prop,now);
       }
     }else if(prop.type==='net'&&target){
       prop.spent=true;prop.expire=now+.10;
-      if(target===real) actors.hit('net',prop,now);
+      if(real.includes(target)) actors.hit('net',prop,now);
       else actors.manage?.(prop.id,'remove',0);
       emit(target.x,target.y,target.z,{range:500,kind:'net',duration:6,self:true});
       pulses.push({kind:'net-trip',x:prop.x,z:prop.z,radius:14,start:now,end:now+8,label:'Filet déclenché',color:'#f9ba82'});
@@ -688,12 +690,17 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
       const node=models.canister();node.position.set(at.x,y,at.z);
       cloud({...at,y,start:time,expire:time+byId.smoke.duration,radius:byId.smoke.radius,type:'smoke',remote:true},node);
     },
-    hostileSmoke(at){return props.some(prop=>prop.remote&&smokeDepth(at,prop)>0);},
+    hostileSmoke(at){return props.some(prop=>prop.remote&&actors.hostile(prop.slot)&&smokeDepth(at,prop)>0);},
+    clearContactIntel(){
+      for(let index=pulses.length-1;index>=0;index--){
+        if(pulses[index].source==='rival'||['network-fix','opponent-reveal','reciprocal-fix'].includes(pulses[index].kind)) pulses.splice(index,1);
+      }
+    },
     clearPreview,clearOpening,deployReady,launch,emit,target,addMark,deviceList,manage,inversion,falseChest,mimicTarget,mimic,
     illusionCount:kind=>illusions.filter(entry=>!entry.remote&&entry.kind===kind&&entry.end>getSession().state.seconds).length,
     heard,
     traceSignals(player,range,now,memory){
-      return marks.filter(mark=>['rival','rival-illusion'].includes(mark.source)&&distance(mark,player)<=range&&now-mark.start<=memory)
+      return marks.filter(mark=>['rival','rival-illusion'].includes(mark.source)&&(mark.slot===undefined||actors.hostile(mark.slot))&&distance(mark,player)<=range&&now-mark.start<=memory)
         .slice(-28).map(mark=>{
           const identified=distance(mark,player)<=byId.tracks.identifyRange;
           const illusory=identified&&mark.source==='rival-illusion';
@@ -711,7 +718,7 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
         (remote?other:owned).add(id);
         const existing=props.find(prop=>prop.id===id&&prop.remote===remote);
         const prop=existing??install({...entry,id},byId[entry.type],now,entry.expire,remote,true);
-        Object.assign(prop,{expire:entry.expire,disabled:!!entry.disabled,ready:entry.ready,schedule:null});
+        Object.assign(prop,{expire:entry.expire,disabled:!!entry.disabled,ready:entry.ready,schedule:entry.nextTurn?{mode:'cycle',at:getSession().state.cycle+1}:null});
         if(!remote) networkIndex=Math.max(networkIndex,Number(id.split('-').at(-1)));
       }
       for(const prop of props){
@@ -733,11 +740,13 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
       install(at,byId[at.type],now,at.expire,true);
     },
     markSpent(id){const prop=deviceList().find(record=>record.id===id);if(prop) prop.expire=getSession().state.seconds;},
-    remoteManage(id,mode){
-      const prop=props.find(entry=>entry.remote&&entry.id===id);
+    remoteManage(id,mode,ready){
+      const prop=props.find(entry=>entry.item&&entry.id===id);
       if(!prop) return;
       if(mode==='remove') prop.expire=getSession().state.seconds;
       prop.disabled=mode==='pause';
+      if(Number.isFinite(ready)) prop.ready=ready;
+      if(mode==='activate') prop.schedule=null;
     },
     remoteIllusions(list){
       const now=getSession().state.seconds;
@@ -822,4 +831,3 @@ export function lootWorld(scene,movement,getSession,feedback,actors) {
     },
   };
 }
-

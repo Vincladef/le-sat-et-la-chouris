@@ -29,8 +29,7 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
   }
 
   function locate(player,item){
-    const enemy=rival.position();
-    const contacts=[enemy,...rival.illusions()].filter(at=>detectable(at)&&gap(player,at)<=item.range);
+    const contacts=[...rival.positions(),...rival.illusions()].filter(at=>detectable(at)&&gap(player,at)<=item.range);
     contacts.sort((a,b)=>gap(player,a)-gap(player,b));
     if(!contacts.length){feedback('Aucune présence détectée','radar');return;}
     const zones=new Map(contacts.map(contact=>{
@@ -190,8 +189,7 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
     const item=byId[itemId];
     const from=movement.view();
     const limits=fixedDevice?byId.tower.radius:droneThermal?byId.thermal.range:item?.range??0;
-    const enemy=rival.position();
-    const candidates=[enemy,...rival.illusions()].filter(Boolean);
+    const candidates=[...rival.positions(),...rival.illusions()];
     let subject=null, screen=null;
     if(limits&&!jammed()){
       for(const actor of candidates){
@@ -211,7 +209,7 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
     if(!thermal||!subject||!screen||Math.hypot(screen.x-50,screen.y-50)>(droneThermal?25:5.5)){
       focusActor=null;return;
     }
-    const key=subject===enemy?'enemy':subject.id;
+    const key=subject.id??'player-'+(subject.slot??0);
     if(focusKey!==key||!focusActor){focusActor=subject;focusKey=key;focusAt=seconds;}
     if(seconds-focusAt>=byId.thermal.focusTime&&seconds>=markedUntil){
       markedUntil=seconds+byId.thermal.duration;
@@ -299,6 +297,7 @@ export function fieldSkills(scene,canvas,movement,world,rival,getSession,feedbac
   return {
     receiveEffect,smokeExposure:()=>smokeUntil>now()?.45:0,opticsBlocked:()=>opticsUntil>now(),sprintBlocked:()=>sprintUntil>now(),airBlocked:()=>noFlightUntil>now(),
     prepare,returnOrSwitch,stopView,step,inversion,scheduleNoise,sabotage,jammed,expansion,
+    clearRoleIntel(){intelligence.length=0;focusActor=null;target.hidden=true;},
     receiveIntel(kind,marks){
       for(const mark of marks) ping(mark,kind,3.8,{radius:mark.radius,distance:mark.distance,label:'Renseignement réciproque'});
     },

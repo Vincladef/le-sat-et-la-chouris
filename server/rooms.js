@@ -77,10 +77,14 @@ export function roomStore({connectionString,version}){
       const {rows}=await query('load',"SELECT * FROM duel_rooms WHERE code=$1 AND lobby_version=$2 AND updated>now()-interval '6 hours'",[code,version]);
       if(!rows[0]) return null;
       const record=rows[0];
+      for(const player of record.match.guests??[]) {
+        Object.assign(player,{link:null,seen:0,ready:false});
+      }
       // Links belong to the previous process. Tokens and game data remain valid.
       Object.assign(record,{host_link:null,guest_link:null,host_seen:0,guest_seen:0});
       if(!record.starts||Number(record.starts)>Date.now()){
         Object.assign(record,{starts:null,host_ready:false,guest_ready:false});
+        record.match.turn=null;
       }
       return retain(record);
     })().finally(()=>loading.delete(code));

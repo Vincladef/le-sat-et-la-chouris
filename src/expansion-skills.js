@@ -147,14 +147,14 @@ export function expansionSkills(scene,movement,world,rival,session,feedback,{dou
       case 'shock':
         return ()=>{
           effects.pulse(player,amber,now(),item.radius);
-          if(enemy&&gap(player,enemy)<=item.radius) rival.hit('shock',{...player,range:item.range,duration:item.duration},now());
+          if(rival.isOnline()||enemy&&gap(player,enemy)<=item.radius) rival.hit('shock',{...player,range:item.range,duration:item.duration},now());
         };
       case 'flash':
         return ()=>{
           const d=enemy?gap(player,enemy):Infinity;
           const projection=enemy?(-Math.sin(player.yaw)*(enemy.x-player.x)-Math.cos(player.yaw)*(enemy.z-player.z))/Math.max(.1,d):0;
           effects.pulse({x:player.x-Math.sin(player.yaw)*4,y:player.y+1,z:player.z-Math.cos(player.yaw)*4},amber,now(),9,.35);
-          if(d<=item.range&&projection>=Math.cos(item.angle/2)&&movement.clearTo(enemy.x,enemy.y+1.25,enemy.z))
+          if(rival.isOnline()||d<=item.range&&projection>=Math.cos(item.angle/2)&&movement.clearTo(enemy.x,enemy.y+1.25,enemy.z))
             rival.hit('flash',{...player,strength:1-d/item.range,duration:item.duration},now());
         };
       case 'falseChest': {
@@ -203,7 +203,7 @@ export function expansionSkills(scene,movement,world,rival,session,feedback,{dou
       flare.last=time;
       effects.pulse(flare,amber,time,17,1.1);
       if(jammed()) continue;
-      for(const actor of [enemy,...rival.illusions()]) if(isDetectable(actor)&&gap(flare,actor)<=item.radius)
+      for(const actor of [...rival.positions(),...rival.illusions()]) if(isDetectable(actor)&&gap(flare,actor)<=item.radius)
         report(actor,'flare-fix',3.2,{label:'Balayage de reconnaissance',color:amber});
       for(const device of rival.snares()) if(device.expire>time&&gap(flare,device)<=item.radius)
         report(device,'flare-device',Math.max(3,flare.end-time+25),{label:'Dernière position du dispositif',color:amber});
@@ -242,4 +242,3 @@ export function expansionSkills(scene,movement,world,rival,session,feedback,{dou
     },
   };
 }
-

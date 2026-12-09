@@ -13,6 +13,9 @@ const amber=new T.MeshBasicMaterial({color:'#ed9255',vertexColors:true});
 const highlightMaterials=Array.from({length:10},(_,i)=>new T.MeshBasicMaterial({
   color:'#ffedaf',side:T.BackSide,transparent:true,opacity:(i+1)/10,depthWrite:false,
 }));
+const friendlyHighlights=highlightMaterials.map(material=>{
+  const friendly=material.clone();friendly.color.set('#9adae9');return friendly;
+});
 const pebble=new T.IcosahedronGeometry(1,0);
 const coatGeo=new T.CylinderGeometry(.31,.22,.59,6).toNonIndexed();
 for(const geometry of [pebble,coatGeo]){
@@ -45,13 +48,14 @@ export function scoutFigure(){
   const arms=[-.28,.28].map(x=>part(pebble,coat,x,.98,.01,.10,.29,.12));
   const parts=[jacket,hood,muzzle,pack,...boots,...arms];
   root.add(...parts);
-  let contours, inkLevel=0;
-  function highlight(amount){
+  let contours, inkLevel=0, friendlyInk=false;
+  function highlight(amount,friendly=false){
     const level=Math.round(clamp(amount,0,1)*highlightMaterials.length);
-    if(level===inkLevel) return;
+    if(level===inkLevel&&(!level||friendly===friendlyInk)) return;
+    const palette=friendly?friendlyHighlights:highlightMaterials;
     if(level&&!contours){
       contours=parts.map(part=>{
-        const outline=new T.Mesh(part.geometry,highlightMaterials[level-1]);
+        const outline=new T.Mesh(part.geometry,palette[level-1]);
         outline.scale.setScalar(1.23);
         part.add(outline);
         return outline;
@@ -59,9 +63,9 @@ export function scoutFigure(){
     }
     for(const outline of contours){
       outline.visible=level>0;
-      if(level) outline.material=highlightMaterials[level-1];
+      if(level) outline.material=palette[level-1];
     }
-    inkLevel=level;
+    inkLevel=level;friendlyInk=friendly;
   }
   return {root,highlight,pose(yaw,pace,time,thermal){
     root.rotation.y=yaw;

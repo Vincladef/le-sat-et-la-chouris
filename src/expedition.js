@@ -120,14 +120,15 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
 
   function recharge(id){state.cooldowns.set(id,state.seconds+byId[id].cooldown);}
 
-  function tick(seconds){
+  function tick(seconds,turn){
     if(!state.started||state.result) return;
     state.seconds=seconds;
-    const cycle=Math.floor(seconds/period);
-    state.remaining=period-seconds%period;
+    const cycle=turn?.cycle??Math.floor(seconds/period);
+    state.remaining=turn?Math.max(0,turn.remaining):period-seconds%period;
+    if(turn?.role) state.role=turn.role;
     if(cycle===state.cycle) return;
     state.cycle=cycle;
-    state.role=cycle%2?(openingRole==='sat'?'chouris':'sat'):openingRole;
+    if(!turn) state.role=cycle%2?(openingRole==='sat'?'chouris':'sat'):openingRole;
     event('inversion',{role:state.role});
   }
 

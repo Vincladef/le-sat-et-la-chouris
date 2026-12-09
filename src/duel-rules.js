@@ -1,7 +1,16 @@
 export const roundMs=180_000;
-export const duelVersion=7;
-export const modes={normal:{label:'Duel normal',captures:3},sudden:{label:'Mort subite',captures:1}};
+export const duelVersion=8;
+export const modes={normal:{label:'Duel normal',captures:3},sudden:{label:'Mort subite',captures:1},group:{label:'Chasse en groupe',captures:3}};
 export const respawnProtectionMs=12_000;
+export const groupProtectionMs=5_000;
+export const minGroupSize=3;
+export const maxGroupSize=8;
+export function lobbySize(mode,count){
+  return mode==='group'?Math.max(minGroupSize,Math.min(maxGroupSize,Number.isInteger(count)?count:4)):2;
+}
+
+export const huntRole=(slot,hunter)=>slot===hunter?'sat':'chouris';
+export const huntOpponents=(slot,other,hunter)=>slot!==other&&(slot===hunter||other===hunter);
 export const defaultMode='normal';
 export const poseIntervalMs=50;
 export const worldLimit=820;
@@ -10,7 +19,11 @@ export const duelSpawns=[
   {x:106,z:276,yaw:2.20-Math.PI,pitch:-.105},
 ];
 
-export function respawnPoint(slot,total){
+export function respawnPoint(slot,total,count=2){
+  if(count>2){
+    const angle=Math.PI*2*slot/count;
+    return {x:62+233*Math.sin(angle),z:135+233*Math.cos(angle),yaw:angle,pitch:-.105};
+  }
   if(!total) return duelSpawns[slot];
   const seat=(slot+(total%2))%2;
   const spawn=duelSpawns[seat];
@@ -57,4 +70,3 @@ export function captureCheck(attacker,target,groundHeight,clear){
   }
   return true;
 }
-

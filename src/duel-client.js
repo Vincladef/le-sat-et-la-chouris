@@ -1,5 +1,5 @@
 import { openDuelSocket } from './duel-transport.js';
-import { interpolatePose, poseIntervalMs, duelRole, duelVersion, modes } from './duel-rules.js';
+import { interpolatePose, poseIntervalMs, huntOpponents, huntRole, duelVersion, modes } from './duel-rules.js';
 import { scoutFigure } from './rival.js';
 import { camouflage } from './power-effects.js';
 
@@ -16,28 +16,42 @@ export function onlineDuel(scene){
   const title=document.querySelector('#duel-title'), publicList=document.querySelector('#duel-public-list');
   const profile=document.querySelector('#duel-profile'), nickname=document.querySelector('#duel-nickname');
   const invitation=document.querySelector('#duel-invitation'), accept=document.querySelector('#duel-accept');
-  const readyButton=document.querySelector('#duel-ready'), seats=document.querySelector('#duel-seats').children;
+  const readyButton=document.querySelector('#duel-ready'), seats=document.querySelector('#duel-seats');
   const invite=document.querySelector('#duel-invite'), roomInfo=document.querySelector('#duel-room');
   const start=document.querySelector('#duel-enter'), copy=document.querySelector('#duel-copy'), leave=document.querySelector('#duel-leave');
-  const indicator=document.querySelector('#duel-indicator'), appearance=scoutFigure(), rock=camouflage('stone');
-  scene.add(appearance.root,rock);
+  const indicator=document.querySelector('#duel-indicator');
+  const peers=new Map();
   nickname.value=localStorage.getItem('duel-nickname')??'';
   nickname.addEventListener('input',()=>localStorage.setItem('duel-nickname',nickname.value));
-  appearance.root.visible=rock.visible=false;
   let game, socket, room, intent, slot, timer, reconnectDelay=600, manual=false, online=false, pending=false;
-  let lastPose=-Infinity, lastPing=-Infinity, offset=null, rtt=0, ghost=null, seen=null;
+  let lastPose=-Infinity, lastPing=-Infinity, offset=null, rtt=0;
   let lastPong=0, handshakeTimer, walletAction=null, nextRequest=0;
   let autoEnter=false, lastHall=-Infinity, listKey='', hallPending=false, invitedCode=null;
-  let jitter=0, lastSampleTime=0, lastArrival=0, snapshots=[];
+  let jitter=0;
   const endpoint=new URL('/api/duel',__DUEL_SERVER_URL__||location.href);
   const details=document.querySelector('#network-details');
   details.checked=localStorage.getItem('duel-network-details')==='1';
   details.addEventListener('change',()=>localStorage.setItem('duel-network-details',details.checked?'1':'0'));
   let diagnostics={closed:0,corrections:0,code:null,checkpoint:null};
-  let renderAt=null;
   const claims=new Map(), remoteDoubles=new Map(), remoteNetworks=new Map();
   const effectTimes=new Map();
-  let trackPose=null, trackedAt=0, reportedDoubles=false;
+  let reportedDoubles=false;
+  const hostile=other=>huntOpponents(slot,other,room?.turn?.hunter??room?.initialHunter);
+  const remotePositions=()=>[...peers.values()].filter(peer=>peer.ghost&&performance.now()-peer.lastArrival<1600).map(peer=>peer.ghost);
+
+  function forget(peerSlot){
+    const peer=peers.get(peerSlot);
+    if(!peer) return;
+    scene.remove(peer.figure.root,peer.rock);
+    peers.delete(peerSlot);
+  }
+
+  function rosterTurn(turn,reason){
+    if(!room||!turn||turn.cycle<(room.turn?.cycle??0)) return;
+    const changed=turn.cycle!==room.turn?.cycle;
+    room.turn=turn;
+    if(changed) game?.turnDuel(turn,reason);
+  }
   const serverNow=()=>Date.now()+(offset??0);
   const supported=location.protocol==='http:'||location.protocol==='https:';
   const stored=new URL(location.href).searchParams.get('room');
@@ -105,29 +119,29 @@ export function onlineDuel(scene){
     roomInfo.hidden=false;
     invitation.hidden=practice.hidden=actions.hidden=profile.hidden=true;
     title.textContent=room.title;
-    document.querySelector('#duel-rules').textContent=modes[room.mode].label+' · '+modes[room.mode].captures+(room.mode==='normal'?' captures':' capture');
+    document.querySelector('#duel-rules').textContent=modes[room.mode].label+' · '+modes[room.mode].captures+(room.mode==='sudden'?' capture':' captures')+(room.mode==='group'?' · '+room.size+' joueurs':'');
     const running=!!room.starts&&serverNow()>=room.starts;
-    if(running&&(!room.joined||!room.ready.every(Boolean))) autoEnter=false;
     readyButton.hidden=running||room.winner!==null;
     readyButton.disabled=!online;
     readyButton.setAttribute('aria-pressed',String(!!room.ready?.[slot]));
     readyButton.textContent=room.ready?.[slot]?'Annuler « Prêt »':'Prêt';
     start.hidden=!running||room.winner!==null||autoEnter;
-    start.disabled=!online||(!room.joined&&!game?.duelPose().started);
-    for(let i=0;i<2;i++){
+    start.disabled=!online;
+    while(seats.children.length<room.size) seats.append(document.createElement('li'));
+    for(let i=0;i<room.size;i++){
       const name=room.present?.[i]?room.names?.[i]:null;
       const label=(name??(i===0?'Hôte':'Invité'))+(i===slot?' · toi':'');
       const state=room.present?.[i]?(room.ready?.[i]?'Prêt':'Connecté'):'En attente';
       const text=label+' · '+state;
-      if(seats[i].textContent!==text) seats[i].textContent=text;
-      seats[i].dataset.state=state;
+      if(seats.children[i].textContent!==text) seats.children[i].textContent=text;
+      seats.children[i].dataset.state=state;
     }
     const countdown=room.starts?Math.ceil((room.starts-serverNow())/1000):0;
     show(!online?'Connexion interrompue. Reconnexion…':
       room.winner!==null?'Cette manche est terminée.':
       countdown>0?'Départ dans '+countdown+' s':
       running?'Ton duel est en cours.':
-      room.joined?'Le duel démarre quand vous êtes tous les deux prêts.':'En attente d’un adversaire.');
+      room.joined?'La partie démarre quand tout le monde est prêt.':room.present.filter(Boolean).length+' / '+room.size+' joueurs connectés.');
   }
 
   async function refreshHall(){
@@ -150,7 +164,7 @@ export function onlineDuel(scene){
         const row=document.createElement('div'), label=document.createElement('strong');
         const occupancy=document.createElement('small'), button=document.createElement('button');
         label.textContent=entry.title;
-        occupancy.textContent=modes[entry.mode].label+' · '+(entry.playing?'En cours':entry.players+' / 2');
+        occupancy.textContent=modes[entry.mode].label+' · '+(entry.playing?'En cours':entry.players+' / '+entry.size);
         button.type='button';button.textContent=entry.joinable?'Rejoindre':entry.playing?'Démarrée':'Complet';
         button.disabled=!entry.joinable||pending;
         button.dataset.join=entry.code;
@@ -174,7 +188,7 @@ export function onlineDuel(scene){
       const resume=!!tokenFor(code);
       accept.disabled=!entry.joinable&&!resume;
       accept.textContent=resume?'Revenir dans le salon':'Rejoindre le salon';
-      show(accept.disabled?(entry.playing?'Ce duel est déjà en cours.':entry.players===2?'Ce salon est complet.':'L’hôte est absent.'):null);
+      show(accept.disabled?(entry.playing?'Ce duel est déjà en cours.':entry.players>=entry.size?'Ce salon est complet.':'L’hôte est absent.'):null);
     }catch(error){
       if(!room){show(errors[error.message]??errors.service);if(error.message==='missing') historyCode(null);}
     }
@@ -196,33 +210,34 @@ export function onlineDuel(scene){
     remoteNetworks.set(data.id,data);
     game?.remoteNetwork(data);
   }
-  function remoteTrace(pose){
-    const time=secondsAt(pose.at);
-    if(!trackPose||trackPose.warp!==pose.warp||Math.hypot(pose.x-trackPose.x,pose.z-trackPose.z)>12){
-      trackPose=pose;trackedAt=time;return;
+  function remoteTrace(peer,pose){
+    const time=secondsAt(pose.at), prev=peer.trackPose;
+    if(!prev||prev.warp!==pose.warp||Math.hypot(pose.x-prev.x,pose.z-prev.z)>12){
+      peer.trackPose=pose;peer.trackedAt=time;return;
     }
-    const distance=Math.hypot(pose.x-trackPose.x,pose.z-trackPose.z);
-    if(distance<3.6||time-trackedAt<.56) return;
-    if(pose.grounded&&!pose.hidden&&!pose.crawling) game?.remoteTrace({...pose,yaw:Math.atan2(trackPose.x-pose.x,trackPose.z-pose.z)},false);
-    trackPose=pose;trackedAt=time;
+    const distance=Math.hypot(pose.x-prev.x,pose.z-prev.z);
+    if(distance<3.6||time-peer.trackedAt<.56) return;
+    if(pose.grounded&&!pose.hidden&&!pose.crawling) game?.remoteTrace({...pose,yaw:Math.atan2(prev.x-pose.x,prev.z-pose.z)},false);
+    peer.trackPose=pose;peer.trackedAt=time;
   }
 
-  function drawDoubles(items){
-    const remaining=new Set(items.map(item=>item[0]));
-    for(const [id,entry] of remoteDoubles) if(!remaining.has(id)){
+  function drawDoubles(owner,items){
+    const remaining=new Set(items.map(item=>owner+'-'+item[0]));
+    for(const [id,entry] of remoteDoubles) if((owner===null||entry.owner===owner)&&!remaining.has(id)){
       scene.remove(entry.figure.root);remoteDoubles.delete(id);
     }
-    for(const [id,x,y,z,angle,life] of items){
+    for(const [localId,x,y,z,angle,life] of items){
+      const id=owner+'-'+localId;
       let entry=remoteDoubles.get(id);
       if(!entry){
         const figure=scoutFigure();
         scene.add(figure.root);
-        entry={figure,x,y,z,angle,markX:x,markZ:z};
+        entry={id,owner,figure,x,y,z,angle,markX:x,markZ:z};
         remoteDoubles.set(id,entry);
       }
       entry.to={x,y,z,angle};entry.until=Date.now()+Math.min(900,life*1000);
       if(Math.hypot(x-entry.markX,z-entry.markZ)>4){
-        game?.remoteTrace({x,y,z,yaw:angle},true);
+        game?.remoteTrace({x,y,z,yaw:angle,slot:owner},true);
         entry.markX=x;entry.markZ=z;
       }
     }
@@ -234,13 +249,14 @@ export function onlineDuel(scene){
         clearTimeout(handshakeTimer);
         socket?.joined?.();
         const first=room?.code!==message.code;
-        const lastRespawn=room?.respawnAt??0;
+        const lastRespawn=room?.respawnAt??0, lastTurn=room?.turn?.cycle??0;
         room=message;slot=message.slot;online=true;lastPong=performance.now();lastPose=-Infinity;reconnectDelay=600;connecting(false);
-        if(first){autoEnter=false;reportedDoubles=false;trackPose=null;renderAt=null;lastArrival=0;snapshots=[];remoteNetworks.clear();drawDoubles([]);}
+        if(first){autoEnter=false;reportedDoubles=false;for(const peerSlot of peers.keys()) forget(peerSlot);remoteNetworks.clear();drawDoubles(null,[]);}
         if(offset===null) offset=message.now-Date.now();
         sessionStorage.setItem('duel-token-'+message.code,message.token);
         historyCode(room.code);
         if(first) game?.startDuel(room,slot,message.own);
+        if(!first&&message.turn?.cycle>lastTurn) game?.turnDuel(message.turn,'resume');
         if(!first&&message.respawnAt>lastRespawn) game?.scoreDuel(message,slot);
         game?.economyDuel(message.wallet);
         game?.restoreCooldowns(message.lastUses);
@@ -257,21 +273,35 @@ export function onlineDuel(scene){
         if(room.winner!==null) game?.finishDuel(room.winner===slot);
         break;
       }
-      case 'state':
+      case 'state': {
         if(!room||message.revision<room.revision) return;
-        Object.assign(room,message);updateLobby();
+        const {turn,...info}=message;
+        Object.assign(room,info);
+        rosterTurn(turn,'clock');updateLobby();
         break;
-      case 'pose':{
-        if(message.at<=(snapshots.at(-1)?.at??0)) return;
+      }
+      case 'turn':
+        rosterTurn(message.turn,message.reason);
+        break;
+      case 'pose': {
+        let peer=peers.get(message.slot);
+        if(!peer){
+          const figure=scoutFigure(), rock=camouflage('stone');
+          figure.root.visible=rock.visible=false;
+          scene.add(figure.root,rock);
+          peer={figure,rock,lastArrival:0,lastSampleTime:0,renderAt:null,snapshots:[]};
+          peers.set(message.slot,peer);
+        }
+        if(message.at<=(peer.snapshots.at(-1)?.at??0)) return;
         const now=performance.now();
-        if(lastArrival&&now-lastArrival<1800){
-          const deviation=Math.abs(now-lastArrival-(message.at-lastSampleTime));
+        if(peer.lastArrival&&now-peer.lastArrival<1800){
+          const deviation=Math.abs(now-peer.lastArrival-(message.at-peer.lastSampleTime));
           jitter=.88*jitter+.12*Math.min(deviation,140);
         }
-        lastArrival=now;lastSampleTime=message.at;
-        remoteTrace(message);
-        snapshots.push(message);
-        if(snapshots.length>36) snapshots.shift();
+        peer.lastArrival=now;peer.lastSampleTime=message.at;
+        remoteTrace(peer,message);
+        peer.snapshots.push(message);
+        if(peer.snapshots.length>36) peer.snapshots.shift();
         break;
       }
       case 'noise':game?.receiveOpponentNoise(message);break;
@@ -283,7 +313,7 @@ export function onlineDuel(scene){
       case 'travel':game?.receiveTravel(message,slot);break;
       case 'travel-denied':game?.denyTravel();break;
       case 'smoke':game?.receiveDuelSmoke(message);break;
-      case 'doubles':drawDoubles(message.items);break;
+      case 'doubles':drawDoubles(message.slot,message.items);break;
       case 'network':remoteDevice(message.device);break;
       case 'network-state': {
         const device=remoteNetworks.get(message.id);
@@ -291,7 +321,7 @@ export function onlineDuel(scene){
           device.disabled=message.mode==='pause';
           if(message.mode==='remove') remoteNetworks.delete(message.id);
         }
-        game?.remoteManagement(message.id,message.mode,Number(message.id.split('-')[0])===slot);
+        game?.remoteManagement(message.id,message.mode,Number(message.id.split('-')[0])===slot,secondsAt(message.armedAt));
         break;
       }
       case 'illusions':game?.remoteIllusions(message.items.map(deviceData));break;
@@ -330,7 +360,11 @@ export function onlineDuel(scene){
       case 'score':
         if(!room||message.at<=room.respawnAt) break;
         Object.assign(room,{scores:message.scores,respawnAt:message.at,winner:message.winner});
-        ghost=null;snapshots=[];lastArrival=0;renderAt=null;
+        rosterTurn(message.turn,'capture');
+        if(room.mode!=='group'){
+          for(const peerSlot of peers.keys()) forget(peerSlot);
+          drawDoubles(null,[]);
+        }
         if(message.winner!==null) socket?.sample?.(null);
         game?.scoreDuel(message,slot);
         updateLobby();
@@ -341,8 +375,8 @@ export function onlineDuel(scene){
         game?.finishDuel(message.winner===slot);
         break;
       case 'peer-left':
-        drawDoubles([]);
-        notify('Adversaire déconnecté');
+        drawDoubles(message.slot,[]);
+        notify((room?.names[message.slot]??'Un joueur')+' a quitté la connexion');
         break;
       case 'pong': {
         lastPong=performance.now();
@@ -394,7 +428,7 @@ export function onlineDuel(scene){
       if(socket!==current||manual) return;
       clearTimeout(handshakeTimer);
       connecting(false);
-      online=false;diagnostics.closed++;diagnostics.code=event.code;trackPose=null;drawDoubles([]);
+      online=false;diagnostics.closed++;diagnostics.code=event.code;drawDoubles(null,[]);
       cancelRequests();
       if(event.code===4001){updateLobby();show('Partie reprise dans un autre onglet.');return;}
       if(room){
@@ -408,13 +442,17 @@ export function onlineDuel(scene){
   document.querySelector('#enter').addEventListener('click',()=>{
     if(!room&&!pending) game?.enterPractice();
   });
+  const modeInput=document.querySelector('#duel-mode'), sizeInput=document.querySelector('#duel-size');
+  const formatLobby=()=>sizeInput.hidden=document.querySelector('#duel-size-label').hidden=modeInput.value!=='group';
+  modeInput.addEventListener('change',formatLobby);
+  formatLobby();
   document.querySelector('#duel-create-form').addEventListener('submit',event=>{
     event.preventDefault();
     if(room||pending) return;
     const name=document.querySelector('#duel-room-name').value;
     const visible=document.querySelector('#duel-public').checked;
-    const mode=document.querySelector('#duel-mode').value;
-    show('Création du salon…');connect({action:'create',title:name,public:visible,mode});
+    const mode=modeInput.value, size=Number(sizeInput.value);
+    show('Création du salon…');connect({action:'create',title:name,public:visible,mode,size});
   });
   document.querySelector('#duel-refresh').addEventListener('click',()=>refreshHall());
   publicList.addEventListener('click',event=>{
@@ -443,12 +481,13 @@ export function onlineDuel(scene){
     if(!room?.starts||!online||room.winner!==null) return;
     if(serverNow()>=room.starts) game?.enterDuel();
   });
-  function render(now){
-    const age=lastArrival?now-lastArrival:Infinity;
+  function renderPeer(peerSlot,peer,now,local){
+    const {snapshots,figure:appearance,rock}=peer;
+    const age=now-peer.lastArrival;
     const fresh=age<1050;
     const held=age<10000;
     const candidate=serverNow()-Math.min(245,Math.max(80,60+rtt*.45+jitter*2.4));
-    const time=renderAt=Math.max(renderAt??candidate,candidate);
+    const time=peer.renderAt=Math.max(peer.renderAt??candidate,candidate);
     while(snapshots.length>2&&snapshots[1].at<time-65) snapshots.shift();
     const next=snapshots.findIndex(pose=>pose.at>=time);
     const newest=snapshots.at(-1);
@@ -463,33 +502,38 @@ export function onlineDuel(scene){
       at={...newest,x:newest.x+(newest.x-(previous?.x??newest.x))*scale,
         y:newest.y+(newest.y-(previous?.y??newest.y))*scale,z:newest.z+(newest.z-(previous?.z??newest.z))*scale};
     }
-    ghost=held?at:null;
-    seen=fresh?ghost?.at??null:null;
-    const timeNow=Date.now();
-    for(const [id,device] of remoteNetworks) if(device.expire<secondsAt(serverNow())) remoteNetworks.delete(id);
-    for(const [id,entry] of remoteDoubles){
-      if(entry.until<timeNow){scene.remove(entry.figure.root);remoteDoubles.delete(id);continue;}
-      const moved=Math.hypot(entry.x-entry.to.x,entry.z-entry.to.z)>.15;
-      for(const axis of ['x','y','z','angle']) entry[axis]+=(entry.to[axis]-entry[axis])*.17;
-      entry.figure.highlight(game?.spotlight(entry.figure,{...entry,speed:moved?5:0},now)??0);
-      entry.figure.root.position.set(entry.x,entry.y,entry.z);
-      entry.figure.pose(entry.angle+Math.PI,moved?.65:0,now/1000,false);
-    }
-    const local=game?.duelPose();
+    const ghost=peer.ghost=held?at:null;
     const distance=ghost&&local?Math.hypot(local.x-ghost.x,local.z-ghost.z):Infinity;
-    const visible=distance<350&&!ghost.hidden&&!game?.isOpponentFlying();
+    const visible=distance<350&&!ghost.hidden&&!game?.isOpponentFlying(peerSlot);
     appearance.root.visible=visible&&!ghost.disguised;
     rock.visible=visible&&ghost.disguised;
-    appearance.highlight(appearance.root.visible&&fresh?(game?.spotlight(appearance,ghost,now)??0):0);
+    appearance.highlight(appearance.root.visible&&fresh?(game?.spotlight(appearance,ghost,now)??0):0,!hostile(peerSlot));
     if(visible){
       appearance.root.position.set(ghost.x,ghost.y,ghost.z);
       appearance.root.scale.set(1,ghost.crawling?.40:ghost.crouching?.62:1,1);
       appearance.pose(ghost.yaw+Math.PI,ghost.grounded?Math.min(1,ghost.speed/10):.19,now/1000,false);
       rock.position.copy(appearance.root.position);
     }
+    return age;
+  }
+
+  function render(now){
+    const local=game?.duelPose();
+    let age=Infinity;
+    for(const [peerSlot,peer] of peers) age=Math.min(age,renderPeer(peerSlot,peer,now,local));
+    const timeNow=Date.now();
+    for(const [id,device] of remoteNetworks) if(device.expire<secondsAt(serverNow())) remoteNetworks.delete(id);
+    for(const [id,entry] of remoteDoubles){
+      if(entry.until<timeNow){scene.remove(entry.figure.root);remoteDoubles.delete(id);continue;}
+      const moved=Math.hypot(entry.x-entry.to.x,entry.z-entry.to.z)>.15;
+      for(const axis of ['x','y','z','angle']) entry[axis]+=(entry.to[axis]-entry[axis])*.17;
+      entry.figure.highlight(game?.spotlight(entry.figure,{...entry,speed:moved?5:0},now)??0,!hostile(entry.owner));
+      entry.figure.root.position.set(entry.x,entry.y,entry.z);
+      entry.figure.pose(entry.angle+Math.PI,moved?.65:0,now/1000,false);
+    }
     if(room&&local?.started){
       indicator.hidden=false;
-      const summary=!online?'Reconnexion au duel…':fresh?'Duel · '+Math.round(rtt)+' ms':held?'Synchronisation de l’adversaire…':'En attente de l’adversaire…';
+      const summary=!online?'Reconnexion au duel…':age<1050?'Partie · '+Math.round(rtt)+' ms':age<10000?'Synchronisation de l’adversaire…':'En attente de l’adversaire…';
       const text=details.checked?summary+' · gigue '+Math.round(jitter)+' ms'+
         (Number.isFinite(age)?' · pose '+Math.round(age)+' ms':'')+' · resync '+diagnostics.corrections+
         (diagnostics.code?' · WS '+diagnostics.code:'')+(diagnostics.checkpoint>0?' · sauvegarde en attente':''):summary;
@@ -502,7 +546,7 @@ export function onlineDuel(scene){
       if(room){
         if(room.starts&&room.winner===null){
           const begun=serverNow()>=room.starts;
-          if(autoEnter&&begun&&online&&room.joined&&room.ready.every(Boolean)){
+          if(autoEnter&&begun&&online){
             autoEnter=false;
             game?.enterDuel(false);
           }else if(!begun||autoEnter) updateLobby();
@@ -546,9 +590,12 @@ export function onlineDuel(scene){
     serverTime:serverNow,
     secondsAt,
     seconds:()=>room?.starts?(serverNow()-room.starts)/1000:0,
-    role:()=>room?.starts?duelRole(slot,serverNow(),room.starts,room.initialHunter):'chouris',
-    position:()=>lastArrival&&performance.now()-lastArrival<1600?ghost:null,
-    illusions:()=>[...remoteDoubles.values()],
+    role:()=>huntRole(slot,room?.turn?.hunter??room?.initialHunter),
+    turn:()=>room?.turn,
+    hostile,
+    positions:()=>remotePositions().filter(at=>hostile(at.slot)),
+    allPositions:remotePositions,
+    illusions:()=>[...remoteDoubles.values()].filter(entry=>hostile(entry.owner)),
     snares:()=>[...remoteNetworks.values()],
     hit(kind,data){
       const now=performance.now();
@@ -587,11 +634,14 @@ export function onlineDuel(scene){
     flag(id){send({type:'flag',id});return true;},
     warp(reason){send({type:'warp',reason});},
     report(signal){if(signal.source==='player'&&(signal.fake||!signal.kind.startsWith('collect-'))) send({type:'noise',kind:signal.kind,range:signal.range,continuous:signal.continuous,fake:signal.fake,scripted:signal.scripted,at:[signal.x,signal.y,signal.z]});},
-    canCapture:()=>online&&ghost&&seen!==null,
-    capture(){
-      if(!ghost||seen===null) return false;
+    canCapture(target){
+      const peer=peers.get(target);
+      return online&&!!peer?.ghost&&performance.now()-peer.lastArrival<1050&&serverNow()>=(room?.turn?.protectedUntil??0);
+    },
+    capture(target){
+      if(!this.canCapture(target)) return false;
       sendPose(performance.now());
-      return send({type:'capture',seen});
+      return send({type:'capture',target,seen:peers.get(target).ghost.at});
     },
     step:render,
   };

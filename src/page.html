@@ -36,14 +36,18 @@
           <label for="duel-room-name">Nom du salon</label>
           <input id="duel-room-name" type="text" maxlength="36" placeholder="Duel des Grands Pins" autocomplete="off">
           <label for="duel-mode">Mode de duel</label>
-          <select id="duel-mode"><option value="normal">Duel normal · 3 captures</option><option value="sudden">Mort subite · 1 capture</option></select>
+          <select id="duel-mode"><option value="normal">Duel normal · 3 captures</option><option value="sudden">Mort subite · 1 capture</option><option value="group">Chasse en groupe · 3 captures</option></select>
+          <label id="duel-size-label" for="duel-size" hidden>Nombre de joueurs</label>
+          <select id="duel-size" hidden>
+            <option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option>
+          </select>
           <label class="duel-visibility"><input id="duel-public" type="checkbox"> Afficher la partie dans le hall public</label>
           <button id="duel-create" type="submit" class="primary-action">Créer une partie <span aria-hidden="true">↗</span></button>
         </form>
       </div>
       <section id="duel-room" hidden aria-label="Salon en ligne">
         <p id="duel-rules"></p>
-        <ul id="duel-seats" aria-label="Présence et préparation des joueurs"><li></li><li></li></ul>
+        <ul id="duel-seats" aria-label="Présence et préparation des joueurs"></ul>
         <button id="duel-ready" type="button" class="primary-action" aria-pressed="false">Prêt</button>
         <button id="duel-enter" type="button" class="primary-action" hidden>Reprendre le duel</button>
         <button id="duel-copy" type="button">Copier le lien d’invitation</button>
@@ -77,7 +81,11 @@
     <output id="holdings-ledger"></output>
     <button id="territory-alert" type="button" hidden><strong>Ton territoire est attaqué</strong><span></span><progress max="1"></progress></button>
     <div id="gold-ledger"><span id="gold-icon" aria-hidden="true"></span><strong id="gold-value">0</strong><span>or</span><span id="gold-gain" aria-hidden="true"></span></div>
-    <div id="cycle-clock" data-role="chouris"><span id="cycle-role">Chouris</span><strong id="cycle-time">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small></div>
+    <div id="cycle-clock" data-role="chouris">
+      <span id="cycle-role">Chouris</span><strong id="cycle-time">03:00</strong><small id="capture-score" aria-label="Score de capture">0 — 0</small>
+      <button type="button" id="group-score-toggle" aria-controls="group-scores" aria-expanded="false" title="Classement · Tab" hidden>Classement</button>
+      <ol id="group-scores" aria-label="Classement des captures" hidden></ol>
+    </div>
     <div id="mini-wrap">
       <button id="mini-map-panel" type="button" aria-label="Ouvrir la carte"><canvas id="mini-map" width="480" height="480"></canvas><span>N</span><small>200 m</small><kbd>M</kbd></button>
       <output id="strategic-flag" aria-label="Drapeau stratégique" aria-live="polite"></output>
@@ -246,4 +254,3 @@
   <script>/* SCÈNE */</script>
 </body>
 </html>
-
