@@ -158,7 +158,7 @@ try{
     for(let x=-1;x<=1;x++) for(let z=-1;z<=2;z++) all.push(...wildLoot(room.seed,x,z));
     const trail=fixed.filter(item=>item.opening&&item.id!==coin.id&&distance(item,duelSpawns[0])<65)
       .sort((left,right)=>distance(left,duelSpawns[0])-distance(right,duelSpawns[0]));
-    const needed=byId.binoculars.cost;
+    let needed=byId.binoculars.cost, coupon=0;
     let gold=coin.value;
     const taken=new Set([coin.id]);
     while(gold<needed){
@@ -166,13 +166,22 @@ try{
         .sort((left,right)=>distance(left,loc)-distance(right,loc))[0];
       assert.ok(item);
       await walk(a,b,loc,item);loc=item;taken.add(item.id);
-      a.send('loot',{id:item.id,choice:0});
+      a.send('loot',{id:item.id,choice:item.kind==='chest'?2:0});
       const result=await a.wait('economy',event=>event.receipt?.type===(item.kind==='chest'?'reward':'coin'));
       gold=result.wallet.gold;
+      if(item.kind==='chest'){
+        coupon=result.wallet.coupons.binoculars;
+        assert.equal(result.receipt.spec.target,'binoculars');
+        assert.ok(coupon>0);
+        needed=byId.binoculars.cost-coupon;
+      }
     }
     a.send('buy',{id:'binoculars',request:1});
     const bought=await a.wait('economy',event=>event.request===1);
     assert.equal(bought.wallet.gold,gold-needed);
+    assert.ok(coupon>0);
+    assert.equal(bought.receipt.discount,coupon);
+    assert.equal(bought.wallet.coupons.binoculars,undefined);
     if(seconds<0){
       const expiry=Date.now()+150_000;
       let status;
@@ -225,7 +234,7 @@ try{
       assert.equal(capture.turn.deadline,capture.at+roundMs);
       const done=await health();
       assert.equal(done.boot??done.process,initialHealth.boot??initialHealth.process);
-      console.log(JSON.stringify({event:'reconnect-complete',purchaseVerified:true,pickupVerified:true,captureWithDelayMs:110,coins:next.wallet.gold,database:done.database}));
+      console.log(JSON.stringify({event:'reconnect-complete',purchaseVerified:true,couponVerified:true,pickupVerified:true,captureWithDelayMs:110,coins:next.wallet.gold,database:done.database}));
     }
   }
   if(seconds===0){
