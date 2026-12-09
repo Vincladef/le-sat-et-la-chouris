@@ -10,6 +10,9 @@ const coat=new T.MeshBasicMaterial({color:'#a47d55',vertexColors:true});
 const wool=new T.MeshBasicMaterial({color:'#626344',vertexColors:true});
 const face=new T.MeshBasicMaterial({color:'#dbad79',vertexColors:true});
 const amber=new T.MeshBasicMaterial({color:'#ed9255',vertexColors:true});
+const highlightMaterials=Array.from({length:10},(_,i)=>new T.MeshBasicMaterial({
+  color:'#ffedaf',side:T.BackSide,transparent:true,opacity:(i+1)/10,depthWrite:false,
+}));
 const pebble=new T.IcosahedronGeometry(1,0);
 const coatGeo=new T.CylinderGeometry(.31,.22,.59,6).toNonIndexed();
 for(const geometry of [pebble,coatGeo]){
@@ -40,8 +43,27 @@ export function scoutFigure(){
   const pack=part(pebble,wool,0,1.13,-.19,.25,.31,.16);
   const boots=[-.14,.14].map(x=>part(pebble,wool,x,.35,.01,.114,.34,.14));
   const arms=[-.28,.28].map(x=>part(pebble,coat,x,.98,.01,.10,.29,.12));
-  root.add(jacket,hood,muzzle,pack,...boots,...arms);
-  return {root,pose(yaw,pace,time,thermal){
+  const parts=[jacket,hood,muzzle,pack,...boots,...arms];
+  root.add(...parts);
+  let contours, inkLevel=0;
+  function highlight(amount){
+    const level=Math.round(clamp(amount,0,1)*highlightMaterials.length);
+    if(level===inkLevel) return;
+    if(level&&!contours){
+      contours=parts.map(part=>{
+        const outline=new T.Mesh(part.geometry,highlightMaterials[level-1]);
+        outline.scale.setScalar(1.23);
+        part.add(outline);
+        return outline;
+      });
+    }
+    for(const outline of contours){
+      outline.visible=level>0;
+      if(level) outline.material=highlightMaterials[level-1];
+    }
+    inkLevel=level;
+  }
+  return {root,highlight,pose(yaw,pace,time,thermal){
     root.rotation.y=yaw;
     for(let i=0;i<2;i++){
       const swing=Math.sin(time*8+i*Math.PI)*pace;
@@ -195,6 +217,7 @@ export function soloRival(scene,movement){
     net.visible=now<state.rooted;
     figure.root.position.set(state.x,state.y+state.air,state.z);
     figure.pose(state.yaw,clamp(state.v*.1,0,.8),now,options.thermal&&d<95&&world.smokeAt(state)<.30);
+    figure.highlight(figure.root.visible?(options.spotlight?.(figure,{...state,y:state.y+state.air,speed:state.v},now*1000)??0):0);
   }
 
   function confined(at,now){

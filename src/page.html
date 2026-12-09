@@ -98,7 +98,11 @@
     <div id="tool-dock">
       <div id="sprint-mode" hidden><kbd>Maj</kbd> Sprint</div>
       <div id="stamina-meter" role="meter" aria-label="Endurance" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span></span></div>
-      <div id="quickbar" aria-label="Barre d’équipements"></div>
+      <div id="quickbar-strip">
+        <button id="quickbar-back" class="gear-browse" type="button" disabled><span aria-hidden="true">‹</span> <b></b></button>
+        <div id="quickbar" aria-label="Barre d’équipements"></div>
+        <button id="quickbar-next" class="gear-browse" type="button" disabled><b></b> <span aria-hidden="true">›</span></button>
+      </div>
       <div id="equipped-name" aria-live="polite"></div>
     </div>
     <button id="world-interaction" type="button" hidden><kbd>Clic</kbd><span></span></button>
@@ -207,7 +211,7 @@
         <div><dt>Glisser / plonger</dt><dd><kbd>C</kbd></dd></div>
         <div><dt>Utiliser / interagir / prendre un drapeau</dt><dd><kbd>Clic gauche</kbd></dd></div>
         <div><dt>Attraper la chouris quand le réticule s’ouvre</dt><dd><kbd>Clic gauche</kbd></dd></div>
-        <div><dt>Sélectionner un équipement</dt><dd><kbd>1–5</kbd> ou molette</dd></div>
+        <div><dt>Sélectionner un équipement</dt><dd><kbd>1–9</kbd> pour les raccourcis · molette pour toute la barre</dd></div>
         <div><dt>Inventaire · Carte</dt><dd><kbd>E</kbd> <kbd>M</kbd></dd></div>
         <div><dt>Zoom de la mini-carte</dt><dd><kbd>+</kbd> <kbd>−</kbd></dd></div>
       </dl>

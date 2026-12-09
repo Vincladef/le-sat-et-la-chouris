@@ -471,6 +471,7 @@ export function onlineDuel(scene){
       if(entry.until<timeNow){scene.remove(entry.figure.root);remoteDoubles.delete(id);continue;}
       const moved=Math.hypot(entry.x-entry.to.x,entry.z-entry.to.z)>.15;
       for(const axis of ['x','y','z','angle']) entry[axis]+=(entry.to[axis]-entry[axis])*.17;
+      entry.figure.highlight(game?.spotlight(entry.figure,{...entry,speed:moved?5:0},now)??0);
       entry.figure.root.position.set(entry.x,entry.y,entry.z);
       entry.figure.pose(entry.angle+Math.PI,moved?.65:0,now/1000,false);
     }
@@ -479,6 +480,7 @@ export function onlineDuel(scene){
     const visible=distance<350&&!ghost.hidden&&!game?.isOpponentFlying();
     appearance.root.visible=visible&&!ghost.disguised;
     rock.visible=visible&&ghost.disguised;
+    appearance.highlight(appearance.root.visible&&fresh?(game?.spotlight(appearance,ghost,now)??0):0);
     if(visible){
       appearance.root.position.set(ghost.x,ghost.y,ghost.z);
       appearance.root.scale.set(1,ghost.crawling?.40:ghost.crouching?.62:1,1);

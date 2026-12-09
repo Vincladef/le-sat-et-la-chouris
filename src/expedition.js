@@ -101,9 +101,8 @@ export function newExpedition(seed,openingRole='chouris',mode=defaultMode){
   }
 
   function nearbySlots(){
-    const n=state.bar.length;
-    return Array.from({length:visibleGearSlots},(_,i)=>
-      n<=visibleGearSlots?i:wrapSlot(state.slot+i-2,n));
+    const start=Math.max(0,Math.min(state.slot-2,state.bar.length-visibleGearSlots));
+    return Array.from({length:visibleGearSlots},(_,i)=>start+i);
   }
 
   function status(id){

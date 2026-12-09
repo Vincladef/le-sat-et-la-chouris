@@ -280,11 +280,12 @@ try{
   const hunter=sudden.lobby.initialHunter;
   await capture(sudden.clients,sudden.lobby,hunter,hunter===0?[1,0]:[0,1],true);
   const listenerAt={x:0,z:0};
-  const near=huntContact(listenerAt,{x:0,z:69,crawling:true},0);
+  const near=huntContact(listenerAt,{x:0,z:51,crawling:true},0);
   assert.equal(near.kind,'near');
   assert.equal(near.bearing,undefined);
-  assert.equal(huntContact(listenerAt,{x:0,z:92},1,near).kind,'near');
-  assert.equal(huntContact(listenerAt,{x:0,z:96},2,near).kind,'sector');
+  assert.equal(huntContact(listenerAt,{x:0,z:69},0).kind,'sector');
+  assert.equal(huntContact(listenerAt,{x:0,z:71},1,near).kind,'near');
+  assert.equal(huntContact(listenerAt,{x:0,z:74},2,near).kind,'sector');
   const far=huntContact(listenerAt,{x:400,z:0},0);
   const mid=huntContact(listenerAt,{x:140,z:0},0);
   const crawl=huntContact(listenerAt,{x:280,z:0,crawling:true},0);
@@ -298,8 +299,9 @@ try{
   const gear=['turbo','glider','binoculars','thermal','radar','sound','smoke','watch'];
   kit.syncEconomy({revision:1,gold:0,owned:gear,voucher:0,fragments:0});
   assert.equal(kit.state.bar.length,7);
-  assert.equal(kit.nearbySlots().length,5);
-  kit.select(-1);
+  assert.deepEqual(kit.nearbySlots(),[0,1,2,3,4]);
+  kit.select(6);
+  assert.deepEqual(kit.nearbySlots(),[2,3,4,5,6]);
   assert.equal(kit.state.bar[kit.state.slot],'watch');
   assert.equal(kit.equip(1,'watch'),true);
   assert.equal(kit.state.bar[kit.state.slot],'watch');

@@ -19,6 +19,7 @@ import { clamp } from './geometry.js';
 import { soundInk } from './sound-ink.js';
 
 const fullChargeMs=1400;
+const spotlightTuning={distance:115,minSpeed:1.35,checkEvery:75};
 
 export function playableExpedition(scene,movement,prepare,canvas,connectedOpponent=null) {
   const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
@@ -26,6 +27,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   let startTime=null, receiptTime=0, lastSound=-1, zoom=0, opticsId=null, atlasTime=0, artworkReady=false;
   let protectionUntil=0;
   const search=tracking();
+  const visibilityChecks=new WeakMap();
   const soundStamps=soundInk(scene,regionalHeight);
   const relays=relayWorld(scene), flights=new Map();
   const disputed=new Map();
@@ -61,7 +63,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     reportDoubles(doubles){if(onlineRound) connectedOpponent.reportDoubles(doubles,session.state.seconds);},
     considers:(...args)=>opponent()?.considers?.(...args),
     portalGoal:time=>opponent()?.portalGoal?.(time)??false,
-    step:(...args)=>opponent()?.step?.(...args),
+    step:(time,dt,player,current,world,options)=>opponent()?.step?.(time,dt,player,current,world,{...options,spotlight}),
     reset:()=>training?.reset(),
   };
   trainingToggle.addEventListener('change',()=>{
@@ -384,6 +386,25 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
     return true;
   }
 
+  function spotlight(figure,target,now){
+    if(!session.state.started||session.state.result||!movement.isActive()||target.hidden||target.disguised||
+      target.crawling||target.crouching||target.speed<spotlightTuning.minSpeed) return 0;
+    const eye=movement.view();
+    const chest={x:target.x,y:target.y+1.18,z:target.z};
+    const distance=Math.hypot(chest.x-eye.x,chest.y-eye.y,chest.z-eye.z);
+    const range=spotlightTuning.distance;
+    if(distance>=range||!movement.project(chest)||world.smokeBetween(eye,chest)){
+      visibilityChecks.delete(figure);
+      return 0;
+    }
+    let check=visibilityChecks.get(figure);
+    if(!check||now-check.at>=spotlightTuning.checkEvery){
+      check={at:now,visible:movement.sight(chest,false,true)};
+      visibilityChecks.set(figure,check);
+    }
+    return check.visible?clamp((range-distance)/40,0,1)*clamp(.65+target.speed/20,0,1):0;
+  }
+
   function canCapture(){
     const enemy=rival.position();
     if(!canUse()||movement.observer()||!enemy||session.state.role!=='sat'||session.state.seconds<protectionUntil||
@@ -453,7 +474,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
   }
 
   function select(index){
-    if(!movement.isActive()) return;
+    if(!movement.isActive()||!session.state.bar[index]||index===session.state.slot) return;
     cancelUse();
     session.select(index);
     skills.stopView();
@@ -570,10 +591,9 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       return;
     }
     if(!movement.isActive()||menu.panel.open) return;
-    if(/^Digit[1-5]$/.test(event.code)){
+    if(/^(Digit|Numpad)[1-9]$/.test(event.code)){
       event.preventDefault();
-      const slot=session.nearbySlots()[Number(event.code.slice(-1))-1];
-      if(session.state.bar[slot]) select(slot);
+      select(Number(event.code.slice(-1))-1);
     }
     if(key==='b'){
       event.preventDefault();
@@ -693,6 +713,7 @@ export function playableExpedition(scene,movement,prepare,canvas,connectedOppone
       flights.clear();
       for(const flight of list) flights.set(flight.slot,flight);
     },
+    spotlight,
     isOpponentFlying:()=>flights.get(1-seat)?.status==='flying',
     denyTravel(){feedback('Relais indisponible · vérifie la chaîne et les environs','cycle');},
     receiveTravel(flight,slot){

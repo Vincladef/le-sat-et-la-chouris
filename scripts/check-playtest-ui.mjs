@@ -25,6 +25,34 @@ const fixture=`
         movement.resume(false);
         chooseRelay({...point,id:from.id});
       },
+      visibility(){
+        const from=movement.view(), figure=scoutFigure();
+        const eye={x:from.x,y:from.y+80,z:from.z,yaw:from.yaw,pitch:0};
+        movement.observe(eye);
+        const point={x:eye.x-Math.sin(eye.yaw)*8,y:eye.y-1.18,z:eye.z-Math.cos(eye.yaw)*8,speed:5};
+        const moving=spotlight(figure,point,0);
+        const sight=movement.sight, smoke=world.smokeBetween;
+        let blocked, smoked;
+        try{
+          movement.sight=()=>false;
+          blocked=spotlight(figure,point,100);
+          world.smokeBetween=()=>true;
+          smoked=spotlight(figure,point,200);
+        }finally{
+          movement.sight=sight;
+          world.smokeBetween=smoke;
+        }
+        figure.root.position.set(point.x,point.y,point.z);
+        figure.pose(eye.yaw,.6,1,false);
+        figure.highlight(moving);
+        scene.add(figure.root);
+        return {
+          moving,blocked,smoked,
+          still:spotlight(figure,{...point,speed:0},200),
+          hiding:spotlight(figure,{...point,crouching:true},200),
+          behind:spotlight(figure,{...point,x:2*eye.x-point.x,z:2*eye.z-point.z},200),
+        };
+      },
       nearby(){
         search.sample=()=>{};
         search.sync([{kind:'near',width:Math.PI*2,age:0,life:5}],session.state.seconds);
@@ -32,7 +60,7 @@ const fixture=`
     };
 `;
 try{
-  await writeFile(gameFile,source.replace(anchor,fixture+anchor));
+  await writeFile(gameFile,"import { scoutFigure } from './rival.js';\n"+source.replace(anchor,fixture+anchor));
   execFileSync(process.execPath,['build.mjs'],{stdio:'inherit'});
 }finally{await writeFile(gameFile,source);}
 
@@ -45,27 +73,47 @@ try{
     await delay(250);
   }
   browser=await chromium.launch({args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const page=await browser.newPage({viewport:{width:1080,height:690}});
+  const page=await browser.newPage({viewport:{width:1080,height:690},reducedMotion:'reduce'});
   const failures=[];
   page.on('pageerror',error=>failures.push(error.message));
   await page.goto(url);
   await page.locator('#enter').click();
   await page.locator('#field-compass').waitFor({state:'visible'});
   await page.evaluate(()=>playtest.fill());
-  await page.waitForFunction(()=>document.querySelectorAll('#quickbar .gear-slot').length===5);
+  await page.waitForFunction(()=>document.querySelector('#quickbar-next b')?.textContent==='2');
+  assert.deepEqual(await page.locator('#quickbar kbd').allTextContents(),['1','2','3','4','5']);
+  assert.equal(await page.locator('#quickbar-back').isDisabled(),true);
+  assert.equal(await page.locator('#quickbar-next').getAttribute('aria-label'),'2 équipements à droite');
+  await page.keyboard.press('7');
+  await page.waitForFunction(()=>document.querySelector('#quickbar .selected')?.dataset.slot==='6');
+  assert.deepEqual(await page.locator('#quickbar kbd').allTextContents(),['3','4','5','6','7']);
+  assert.equal(await page.locator('#quickbar-next').isDisabled(),true);
+  await page.locator('#world canvas').dispatchEvent('wheel',{deltaY:90,bubbles:true,cancelable:true});
+  assert.equal(await page.locator('#quickbar .selected').getAttribute('data-slot'),'6');
   const selected=()=>page.locator('#quickbar .selected').getAttribute('title');
   await page.locator('#world canvas').dispatchEvent('wheel',{deltaY:-90,bubbles:true,cancelable:true});
-  await page.waitForFunction(()=>document.querySelector('#quickbar .selected')?.title.includes('Réseau de surveillance'));
-  assert.ok((await selected()).includes('Réseau de surveillance'));
+  await page.waitForFunction(()=>document.querySelector('#quickbar .selected')?.dataset.slot==='5');
+  assert.ok((await selected()).includes('Fumigène'));
+  await page.keyboard.press('1');
+  await page.waitForFunction(()=>document.querySelector('#quickbar .selected')?.dataset.slot==='0');
   await page.keyboard.press('e');
   assert.equal(await page.locator('#inventory-slots .gear-slot').count(),7);
   const items=page.locator('#inventory-slots .gear-slot');
   await items.last().dragTo(items.first());
   await page.waitForFunction(()=>document.querySelector('#inventory-slots .gear-slot')?.title.includes('Réseau de surveillance'));
   await page.locator('#atlas-close').click();
+  await mkdir('artifacts',{recursive:true});
+  await page.screenshot({path:'artifacts/equipements.png'});
+  const visibility=await page.evaluate(()=>playtest.visibility());
+  assert.ok(visibility.moving>.7);
+  assert.equal(visibility.blocked,0);
+  assert.equal(visibility.smoked,0);
+  await page.screenshot({path:'artifacts/silhouette.png'});
+  assert.equal(visibility.still,0);
+  assert.equal(visibility.hiding,0);
+  assert.equal(visibility.behind,0);
   await page.evaluate(()=>playtest.nearby());
   await page.locator('#field-compass[data-near]').waitFor({state:'visible'});
-  await mkdir('artifacts',{recursive:true});
   await page.screenshot({path:'artifacts/proximite.png'});
   await page.evaluate(()=>playtest.relay());
   const release=page.locator('#map-relay-confirm');
@@ -78,7 +126,7 @@ try{
   await page.locator('#atlas').waitFor({state:'hidden'});
   await page.getByText('Préparation du décollage',{exact:true}).waitFor({state:'visible'});
   assert.deepEqual(failures,[]);
-  console.log('OK · cinq cases, boucle molette, ordre, alerte de proximité et vol depuis la carte');
+  console.log('OK · cinq cases, numéros fixes, extrémités, ordre, visibilité et vol depuis la carte');
 }finally{
   await browser?.close();
   server.kill();

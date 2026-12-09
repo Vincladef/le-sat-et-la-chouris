@@ -1,5 +1,5 @@
 // Bearings are measured clockwise from map north. Only estimates cross the tracking channel.
-export const huntTuning={far:350,mid:200,nearEnter:70,nearExit:95,farWidth:84,midWidth:108,edgeWidth:220,
+export const huntTuning={far:350,mid:200,nearEnter:52,nearExit:73,farWidth:84,midWidth:108,edgeWidth:176,
   sectorPeriod:2.6,crawlPeriod:6.5,crawlWidth:165,fade:9,radarCell:100,
   ordinaryClueSeconds:1.55};
 export const angle=value=>Math.atan2(Math.sin(value),Math.cos(value));
