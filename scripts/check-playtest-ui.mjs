@@ -104,6 +104,8 @@ try{
     assert.ok(compass.y<=10&&compass.height<=45);
     assert.ok(clock.y>=compass.y+compass.height-2&&clock.height<=28);
     assert.ok(vigor.height<=3);
+    const mini=await page.locator('#mini-map-panel').boundingBox();
+    assert.ok(mini.x+mini.width<=page.viewportSize().width-5);
     assert.equal(await page.getByText('Explore la forêt',{exact:true}).count(),0);
   }
   await compactHud();

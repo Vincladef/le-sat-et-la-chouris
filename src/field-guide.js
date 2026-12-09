@@ -40,7 +40,7 @@ export function renderControls(host){
 }
 
 const guidance={
-  start:['radar','Ta première piste','Lis ton objectif en haut de l’écran. H affiche les commandes.'],
+  start:['radar','Ta première piste','Le Sat traque, les Chouris se cachent. H affiche les commandes.'],
   sector:['radar','Secteur de recherche','La bande indique une direction approximative. Cherche dans la zone.'],
   near:['sat','Quelqu’un est tout près','Une bande pleine indique la proximité. Inspecte les cachettes autour de toi.'],
   pulse:['echo','Un bruit récent','La pulsation pointe vers un bruit passé. En forêt, les traits encrés en indiquent la provenance estimée.'],

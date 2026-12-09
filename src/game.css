@@ -746,9 +746,9 @@ body.lobby-open #duel-lobby {max-width:none;padding:clamp(16px,2.4vw,27px);borde
 .hud-sr-only {position:absolute!important;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #field-compass {
   top:max(5px,env(safe-area-inset-top));left:50%;width:min(510px,47vw);transform:translateX(-50%);
-  background:radial-gradient(ellipse at center,#17241c96 0%,#17241c5e 45%,transparent 73%);
+  background:radial-gradient(ellipse at center,#17241c77 0%,#17241c47 45%,transparent 73%);
 }
-#field-compass[data-role=chouris] {background:radial-gradient(ellipse at center,#2d231c94 0%,#241c175e 45%,transparent 73%)}
+#field-compass[data-role=chouris] {background:radial-gradient(ellipse at center,#2d231c77 0%,#241c1747 45%,transparent 73%)}
 #field-compass canvas {height:43px;filter:drop-shadow(0 1px 1px #101914)}
 #field-compass output {position:absolute;top:calc(100% + 28px);left:50%;translate:-50% 0;width:max-content;max-width:85vw;margin:0;padding:2px 4px;background:none;border:0;text-shadow:var(--hud-outline)}
 #game-hud #cycle-clock {
@@ -854,7 +854,9 @@ body.lobby-open #duel-lobby {max-width:none;padding:clamp(16px,2.4vw,27px);borde
   #role-art svg {width:20px;height:20px}
   #game-hud #gold-ledger {top:66px;left:10px}
   #holdings-ledger {top:93px;left:10px}
-  #mini-wrap {top:66px;right:10px;max-width:110px}
+  #mini-wrap {top:66px;right:10px;width:110px;grid-template-columns:minmax(0,1fr)}
+  #mini-wrap #strategic-flag {max-width:100%;overflow-wrap:anywhere}
+  #menu-shortcuts {gap:3px}
   #mini-map-panel {width:96px}
   .game-started #place {display:none}
   #duel-indicator {top:147px;left:10px}
