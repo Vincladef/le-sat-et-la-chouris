@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { byId } from '../src/catalog.js';
-import { duelSpawns, duelVersion, poseIntervalMs } from '../src/duel-rules.js';
+import { duelSpawns, duelVersion, groupProtectionMs, poseIntervalMs, respawnPoint, roundMs } from '../src/duel-rules.js';
 import { eligibleGround, fixedLoot, wildCell, wildLoot } from '../src/loot-layout.js';
 import { regionalHeight } from '../src/regions.js';
 
@@ -210,10 +210,62 @@ try{
       const capture=await players[hunter].wait('score');
       assert.equal(capture.scores[hunter],1);
       assert.equal(capture.winner,null);
+      assert.equal(capture.turn.hunter,targetSeat);
+      assert.equal(capture.turn.deadline,capture.at+roundMs);
       const done=await health();
       assert.equal(done.boot??done.process,initialHealth.boot??initialHealth.process);
       console.log(JSON.stringify({event:'reconnect-complete',purchaseVerified:true,pickupVerified:true,captureWithDelayMs:110,coins:next.wallet.gold,database:done.database}));
     }
+  }
+  if(seconds===0){
+    const members=await Promise.all(Array.from({length:6},connect));
+    for(const member of members) timers.push(keepAlive(member));
+    const host=members[0], guestPackets=[];
+    host.send('hello',{version:duelVersion,action:'create',mode:'group',size:members.length,title:'Vérification groupe'});
+    const created=await host.wait('ready');
+    for(let i=1;i<members.length;i++){
+      members[i].send('hello',{version:duelVersion,action:'join',code:created.code,nickname:'Test '+i});
+      guestPackets[i]=await members[i].wait('ready');
+      assert.equal(guestPackets[i].slot,i);
+    }
+    await host.wait('state',state=>state.joined);
+    for(const member of members) member.send('lobby-ready',{value:true});
+    const group=await host.wait('state',state=>!!state.starts);
+    await delay(3800);
+    const positions=members.map((_,slot)=>respawnPoint(slot,0,members.length));
+    for(const [slot,member] of members.entries()) sendPose(member,positions[slot]);
+    for(const [slot,member] of members.entries()){
+      await Promise.all(members.flatMap((_,other)=>other===slot?[]:[member.wait('pose',message=>message.slot===other)]));
+    }
+    const cat=group.turn.hunter, mouse=(cat+2)%members.length, watcher=members[(cat+3)%members.length];
+    const meeting={x:149,z:254}, hunterAt={...meeting,z:meeting.z+1.6};
+    for(const [slot,destination] of [[mouse,meeting],[cat,hunterAt]]){
+      const from=positions[slot], steps=Math.max(1,Math.ceil(distance(from,destination)/15));
+      for(let step=1;step<=steps;step++){
+        await delay(275);
+        sendPose(members[slot],{x:from.x+(destination.x-from.x)*step/steps,z:from.z+(destination.z-from.z)*step/steps});
+      }
+    }
+    sendPose(members[mouse],meeting);
+    const seen=await members[cat].wait('pose',packet=>packet.slot===mouse&&distance(packet,meeting)<.01&&Date.now()-packet.at<180);
+    const scoreAt=Date.now();
+    members[cat].send('capture',{target:mouse,seen:seen.at});
+    const scores=await Promise.all(members.map(member=>member.wait('score')));
+    assert.ok(scores.every(score=>score.target===mouse&&score.turn.hunter===mouse&&score.turn.deadline===score.at+roundMs));
+    assert.equal(scores[0].turn.protectedUntil,scores[0].at+groupProtectionMs);
+    const returning=mouse;
+    const token=returning===0?created.token:guestPackets[returning].token;
+    members[returning].connection.terminate();
+    await watcher.wait('peer-left',packet=>packet.slot===returning);
+    const resumed=await connect();
+    timers.push(keepAlive(resumed));
+    resumed.send('hello',{version:duelVersion,action:'resume',code:created.code,token});
+    const restored=await resumed.wait('ready');
+    assert.equal(restored.slot,returning);
+    assert.equal(restored.turn.hunter,mouse);
+    assert.deepEqual(restored.scores,scores[0].scores);
+    console.log(JSON.stringify({event:'group-complete',players:members.length,captureAndRoleSwap:true,
+      scoreReplicated:true,reconnectVerified:true,elapsedMs:Date.now()-scoreAt}));
   }
 }finally{
  for(const timer of timers) clearInterval(timer);
